@@ -1,0 +1,22 @@
+# Build artifacts
+bin/
+bootstrap
+bootstrap.zip
+
+# Test output
+coverage.out
+coverage.html
+/tmp/
+
+# Runtime secrets — NEVER commit
+config.json          # real tokens live here locally
+*.secrets.json
+.local/
+
+# Lambda temp downloads
+/tmp/scenarios/
+
+# IDE
+.vscode/
+.idea/
+*.swp
