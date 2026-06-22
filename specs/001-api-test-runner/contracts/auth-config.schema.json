@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ilyaus/api-test-runner/contracts/auth-config.schema.json",
+  "title": "API Test Runner Authentication Config (v1)",
+  "description": "Runtime authentication configuration: a flat map of placeholder name -> literal value. A scenario header value <NAME> (e.g., \"x-cat-entitlements\": \"<ENTITLEMENTS_USER_1>\") resolves to the value of key NAME, is verified present (else the run fails), substituted verbatim, and included in the report. v1 supplies literal values only; dynamic retrieval (token endpoints, external commands) is out of scope. Values MAY also be supplied via environment variables of the same NAME.",
+  "type": "object",
+  "minProperties": 1,
+  "additionalProperties": {
+    "type": "string",
+    "description": "Literal value substituted verbatim wherever a scenario references this name via a <NAME> placeholder."
+  },
+  "examples": [
+    {
+      "ENTITLEMENTS_USER_1": "notes:read notes:write",
+      "ENTITLEMENTS_INVALID": "notes:read",
+      "valid_oauth2_token": "eyJhbGciOi..."
+    }
+  ]
+}
