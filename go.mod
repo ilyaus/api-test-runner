@@ -8,4 +8,8 @@ require (
 	github.com/yuin/goldmark v1.8.2
 )
 
-require golang.org/x/text v0.14.0 // indirect
+require (
+	github.com/dlclark/regexp2 v1.12.0 // indirect
+	github.com/stretchr/testify v1.11.1 // indirect
+	golang.org/x/text v0.38.0 // indirect
+)

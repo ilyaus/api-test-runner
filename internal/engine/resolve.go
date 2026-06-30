@@ -40,9 +40,11 @@ func (e *executor) resolveDynamic(s *model.Scenario) (path string, body []byte, 
 	}
 
 	path, missing := interpolate.Vars(s.PathAndQuery, get)
+	path = interpolate.ApplyRequestSubstitutions(path)
 
 	if s.Payload != nil {
 		resolved, miss := interpolate.Vars(string(*s.Payload), get)
+		resolved = interpolate.ApplyRequestSubstitutions(resolved)
 		body = []byte(resolved)
 		missing = append(missing, miss...)
 	}
@@ -148,6 +150,54 @@ func validateAuthPlaceholders(files []*parsedFile, cfg auth.AuthConfig) []report
 					File:   pf.File.Path,
 					Detail: fmt.Sprintf("scenario %d references undefined auth placeholder <%s>", s.Number, name),
 				})
+			}
+		}
+	}
+	return errs
+}
+
+// validateRequestSubstitutionPlaceholders verifies that every <...> token used
+// in request endpoint/payload fields is a supported substitution placeholder.
+// Unsupported or malformed tokens fail the run before execution (FR-013e).
+func validateRequestSubstitutionPlaceholders(files []*parsedFile) []report.GlobalError {
+	var errs []report.GlobalError
+	for _, pf := range files {
+		for i := range pf.File.Scenarios {
+			s := &pf.File.Scenarios[i]
+			errFor := func(section, token string) report.GlobalError {
+				return report.GlobalError{
+					Kind: report.KindInput,
+					File: pf.File.Path,
+					Detail: fmt.Sprintf(
+						"scenario %d %s contains unsupported or malformed substitution placeholder %s; supported forms are <string_of_N_characters> and <array_of_N_SchemaName_objects>",
+						s.Number,
+						section,
+						token,
+					),
+				}
+			}
+
+			for _, tok := range interpolate.AngleTokens(s.PathAndQuery) {
+				if _, err := interpolate.ParseStringOfCharactersPlaceholder(tok); err == nil {
+					continue
+				}
+				if _, err := interpolate.ParseArrayObjectsPlaceholder(tok); err == nil {
+					continue
+				}
+				errs = append(errs, errFor("endpoint", tok))
+			}
+
+			if s.Payload == nil {
+				continue
+			}
+			for _, tok := range interpolate.AngleTokens(string(*s.Payload)) {
+				if _, err := interpolate.ParseStringOfCharactersPlaceholder(tok); err == nil {
+					continue
+				}
+				if _, err := interpolate.ParseArrayObjectsPlaceholder(tok); err == nil {
+					continue
+				}
+				errs = append(errs, errFor("payload", tok))
 			}
 		}
 	}

@@ -1,8 +1,9 @@
 // Package assert performs semantic/structural comparison of an actual HTTP
 // response against a scenario's expected result. Body comparison follows
 // FR-015a: every expected field must be present; concrete values compare by
-// equality; semantic tokens (<present_string>, <uuid>, ...) assert type/presence;
-// extra fields in the actual response are ignored.
+// equality; semantic tokens (<present_string>, <string>, <number>, <uuid>,
+// <datetime>) assert type/presence; extra fields in the actual response are
+// ignored.
 package assert
 
 import (
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ilyaus/api-test-runner/internal/httpexec"
 	"github.com/ilyaus/api-test-runner/internal/model"
@@ -169,8 +171,16 @@ func tokenFragment(token string) string {
 	switch strings.ToLower(token) {
 	case "<uuid>":
 		return `[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`
+	case "<datetime>":
+		return `\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})`
+	case "<string>":
+		return `.*`
+	case "<number>":
+		return `<number>`
+	case "<present_string>":
+		return `.+`
 	default:
-		// <present_string>, <present>, <any>, and unknown tokens: any non-empty run.
+		// <present>, <any>, and unknown tokens: any non-empty run.
 		return `.+`
 	}
 }
@@ -182,6 +192,19 @@ func matchTokenValue(token string, actual interface{}) (bool, string) {
 	case "<uuid>":
 		s, ok := actual.(string)
 		return ok && uuidRe.MatchString(s), "<uuid>"
+	case "<string>":
+		_, ok := actual.(string)
+		return ok, "<string>"
+	case "<number>":
+		_, ok := actual.(float64)
+		return ok, "<number>"
+	case "<datetime>":
+		s, ok := actual.(string)
+		if !ok {
+			return false, "<datetime>"
+		}
+		_, err := time.Parse(time.RFC3339, s)
+		return err == nil, "<datetime>"
 	case "<present_string>":
 		s, ok := actual.(string)
 		return ok && s != "", "<present_string>"

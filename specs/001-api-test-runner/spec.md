@@ -12,7 +12,7 @@
 
 ### Session 2026-06-21
 
-- Q: How should the runner match expected response bodies? → A: Semantic/structural match — fields listed in expected must match; concrete values compared by equality; tokens like `<present_string>`/`<uuid>` assert type/presence; extra fields in the actual response are ignored.
+- Q: How should the runner match expected response bodies? → A: Semantic/structural match — fields listed in expected must match; concrete values compared by equality; tokens like `<present_string>`/`<uuid>`/`<number>` assert type or presence; extra fields in the actual response are ignored.
 - Q: How is a user type's auth info supplied (literal vs. dynamic retrieval)? → A: Static values only for v1 — config supplies literal entitlement values and OAuth2 tokens directly; dynamic retrieval (token endpoint, external command) is out of scope for v1.
 - Q: Do independent scenarios execute concurrently or sequentially? → A: Concurrent — independent scenarios may run in parallel bounded by a configurable limit, while the precondition DAG strictly orders dependent scenarios.
 - Q: What format is the diagnostic report? → A: Structured JSON only — the runner emits a single machine-readable JSON report; callers render it as needed (a process exit code still signals overall success/failure).
@@ -37,6 +37,7 @@ A QA engineer points the runner at a single Markdown file or a folder of Markdow
 3. **Given** a scenario whose actual response status code differs from the expected status code, **When** the scenario executes, **Then** the runner reports that scenario as failed with the expected vs. actual values.
 4. **Given** a completed run, **When** all scenarios are evaluated, **Then** the runner reports an overall run outcome (success only if every executed scenario passed) and an exit signal that distinguishes success from failure.
 5. **Given** a base URL provided at run time, **When** any scenario executes, **Then** the request is sent to that base URL regardless of the documentary `Base URL` written in the scenario file.
+6. **Given** a request to validate scenarios without sending traffic, **When** the runner is invoked in dry-run mode, **Then** it parses scenarios, verifies dependencies and placeholder resolution, reports validation success or failure, and sends no HTTP requests.
 
 ---
 
@@ -115,6 +116,7 @@ A scenario author writes Markdown files following the predefined API Scenario Te
 - **FR-003**: The runner MUST accept the base URL of the target REST API service as a required input and send all scenario requests to that base URL.
 - **FR-004**: The runner MUST accept an authentication configuration as a required input: a set of named values mapping each placeholder name (e.g., `ENTITLEMENTS_USER_1`, `ENTITLEMENTS_INVALID`, `valid_oauth2_token`) to a literal value, supplied at run time (config file or environment variables). *(Dynamic retrieval of auth info is out of scope for v1; see FR-011.)*
 - **FR-005**: When any required input (scenarios path, base URL, or authentication config) is missing, unreadable, or malformed, the runner MUST fail with a detailed error naming the missing or invalid input before executing any scenario.
+- **FR-005a**: The CLI MUST support a dry-run mode that performs parsing plus execution-readiness validation — including auth placeholder checks, request-placeholder checks, and precondition resolvability/cycle detection — and then exits before sending any HTTP requests or creating any report files.
 
 #### Parsing & Template Validation
 
@@ -130,11 +132,21 @@ A scenario author writes Markdown files following the predefined API Scenario Te
 - **FR-012**: The runner MUST support scenarios that intentionally omit authentication or reference a read-only/`INVALID` named value so that negative-authorization expectations (e.g., 401/403) can be verified.
 - **FR-013**: The runner MUST NOT require real secrets to be embedded in scenario files; scenario files use semantic placeholders, and concrete credentials/entitlements (auth tokens, entitlement header values) are supplied only at run time via the authentication configuration (config file or environment). For v1 the runner does NOT redact these values in its report — resolved request headers, including auth tokens and entitlement values, MAY appear in full in the run report.
 
+#### Placeholder Support
+
+- **FR-013a**: The runner MUST support the full assertion placeholder set defined in `docs/placeholder-catalog.md` when evaluating expected response values: `<present_string>`, `<string>`, `<uuid>`, `<datetime>`, and `<number>`.
+- **FR-013b**: Assertion placeholders MUST be valid as whole-field expectations. String-based assertion placeholders (`<present_string>`, `<string>`, `<uuid>`, and `<datetime>`) MUST also be valid when embedded in a larger expected string pattern (for example `Location: /notes/<uuid>`). `<number>` is body-only and matches JSON numeric values, not headers or embedded string patterns.
+- **FR-013c**: The runner MUST support substitution placeholders defined in `docs/placeholder-catalog.md` before sending a request, including runtime-generated value tokens such as `<string_of_N_characters>` and `<array_of_N_SchemaName_objects>`.
+- **FR-013d**: The runner MUST resolve runtime precondition variables referenced as `{VARIABLE}` using values captured from producing scenarios, and apply those substitutions consistently in endpoint paths, query strings, headers, and payloads before request execution.
+- **FR-013e**: If a placeholder token is unsupported, malformed, or cannot be resolved in the current run context, the runner MUST fail with a detailed error identifying the token and its location.
+- **FR-013f**: For `<array_of_N_SchemaName_objects>`, the runner MUST parse `SchemaName` as the exact token segment between `_of_N_` and `_objects`, and resolve it by exact, case-sensitive match against the OpenAPI component schema names from the contract identified by the scenario file's `Source` field.
+- **FR-013g**: For `<array_of_N_SchemaName_objects>`, `N` MUST be parsed as a base-10 integer greater than or equal to 0. If `N` is invalid, `SchemaName` is missing/unknown, or the schema cannot be materialized into a valid example object, the runner MUST fail with a detailed error naming the placeholder token, parsed `N`, parsed `SchemaName`, and source file/section.
+
 #### Execution & Assertions
 
 - **FR-014**: For each scenario, the runner MUST send the specified HTTP request (method, path, query string, headers, and payload) to the target REST API at the provided base URL.
 - **FR-015**: For each scenario, the runner MUST compare the actual response against the expected result — including expected status code, any specified expected response headers, and any specified expected response body — and determine pass or fail accordingly.
-- **FR-015a**: Response body comparison MUST be a semantic/structural match: every field present in the expected body MUST be present in the actual response; concrete expected values MUST compare by equality; semantic placeholder tokens (e.g., `<present_string>`, `<uuid>`) MUST assert the value's type/presence rather than an exact value; and fields present in the actual response but absent from the expected body MUST be ignored.
+- **FR-015a**: Response body comparison MUST be a semantic/structural match: every field present in the expected body MUST be present in the actual response; concrete expected values MUST compare by equality; semantic placeholder tokens (e.g., `<present_string>`, `<uuid>`, `<number>`) MUST assert the value's type/presence rather than an exact value; and fields present in the actual response but absent from the expected body MUST be ignored.
 
 #### Preconditions & Ordering
 
@@ -149,6 +161,7 @@ A scenario author writes Markdown files following the predefined API Scenario Te
 #### Reporting & Run Outcome
 
 - **FR-022**: The runner MUST produce a single structured, machine-readable JSON report covering every scenario, including pass/fail/skip status, expected vs. actual values for each mismatch, and captured transport or runtime errors. (A separate human-formatted report is out of scope for v1; callers render the JSON as needed.)
+- **FR-022a**: The CLI MUST emit that structured JSON report directly to standard output for every run. For non-dry runs that complete without global errors, the stdout report MUST also include the created report paths. For dry runs, global-error runs, and report-write failures, no report files are created.
 - **FR-023**: The runner MUST report an overall run outcome that is successful only if every executed scenario passed. The overall outcome MUST appear in the JSON report and MUST also be communicated through a process exit indication so automation can determine success vs. failure without parsing the report.
 
 #### Delivery Targets
@@ -181,6 +194,8 @@ A scenario author writes Markdown files following the predefined API Scenario Te
 - **SC-007**: Scenarios with dependencies always execute after their producers; across repeated runs of the same valid scenario set and inputs, the set of per-scenario results is deterministic regardless of the concurrent execution order of independent scenarios.
 - **SC-008**: The same scenario set and inputs produce equivalent results whether run via the CLI or via the AWS Lambda entry point.
 - **SC-009**: An automated caller can determine overall success or failure from the run's result signal without parsing the human-readable report.
+- **SC-010**: Placeholder behavior in `docs/samples` is fully executable end-to-end: runtime `{VARIABLE}` tokens resolve from preconditions, auth/value placeholders resolve from runtime inputs, and assertion placeholders validate typed fields and embedded string patterns without custom per-scenario logic.
+- **SC-011**: For every `<array_of_N_SchemaName_objects>` token used in scenarios, the runner deterministically resolves `SchemaName` to exactly one OpenAPI component schema from the declared `Source` contract, generates exactly `N` valid objects, and emits a precise error when resolution or generation is not possible.
 
 ## Assumptions
 
@@ -188,6 +203,8 @@ A scenario author writes Markdown files following the predefined API Scenario Te
 - The runtime-provided base URL is authoritative for sending requests and is a required input; the `Base URL` written inside a scenario file is documentary only and is never used to send requests.
 - Scenario header names (e.g., `Authorization`, the entitlement header `x-cat-entitlements`) come from the scenario files; the authentication configuration supplies the concrete values that replace the placeholders those headers reference.
 - Entitlement and token placeholders use stable, recognizable names (e.g., `<valid_oauth2_token>`, `<ENTITLEMENTS_USER_1>`, `<ENTITLEMENTS_INVALID>`) whose `NAME` matches a key in the authentication configuration.
+- The placeholder semantics in `docs/placeholder-catalog.md` are normative for scenario authors and runner behavior; unsupported or malformed tokens are treated as errors.
+- For `<array_of_N_SchemaName_objects>`, `SchemaName` is case-sensitive and MUST match an existing schema key under the OpenAPI contract's `components.schemas` object for the scenario file's `Source`.
 - The target REST API(s) are reachable from the environment where the runner executes (locally for CLI, network-accessible from AWS Lambda).
 - "Resource ID available" preconditions are satisfied by capturing values from producing scenarios' responses (body fields or headers) as described in the template's runtime-preconditions contract.
 - Markdown files are UTF-8 encoded text; folder discovery is recursive (all Markdown files in the folder and its subfolders are processed).

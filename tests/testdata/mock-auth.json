@@ -1,0 +1,5 @@
+{
+  "valid_oauth2_token": "mock-token",
+  "ENTITLEMENTS_USER_1": "notes:read notes:write",
+  "ENTITLEMENTS_INVALID": "notes:read"
+}

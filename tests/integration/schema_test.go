@@ -98,3 +98,25 @@ func TestAuthConfigConformsToSchema(t *testing.T) {
 	}`)
 	validateAgainst(t, sch, sample)
 }
+
+func TestDryRunReportConformsToSchema(t *testing.T) {
+	sch := compileSchema(t, "report.schema.json")
+
+	rep, err := engine.Run(context.Background(), engine.RunInput{
+		Inputs: []engine.FileInput{
+			{Path: "GET-notes-noteId.md", Content: getNote},
+			{Path: "POST-notes.md", Content: postNotes},
+		},
+		BaseURL: "https://api.example.com",
+		Auth:    auth.AuthConfig{Values: map[string]string{"valid_oauth2_token": "t"}},
+		DryRun:  true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatalf("marshal report: %v", err)
+	}
+	validateAgainst(t, sch, payload)
+}

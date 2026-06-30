@@ -31,6 +31,7 @@ The complete, validated input to `engine.Run`.
 | `ScenariosPath` | string | File or directory path (FR-001). |
 | `BaseURL` | string | Authoritative target base URL (FR-003); overrides file `Base URL`. |
 | `Auth` | AuthConfig | Parsed authentication configuration (FR-004). |
+| `DryRun` | bool | When true, stop after parsing + execution-readiness validation and do not send HTTP requests (FR-005a). |
 | `MaxParallelism` | int | Bound for concurrent independent scenarios (FR-018a); default > 0. |
 
 **Validation**: `ScenariosPath` must exist and be readable; `BaseURL` must be a valid absolute URL; `Auth` must be non-empty and parseable; `MaxParallelism >= 1`. Failure → fail before execution (FR-005).
@@ -171,10 +172,13 @@ Top-level structured JSON output (see `contracts/report.schema.json`).
 | Field | Type | Notes |
 |---|---|---|
 | `Outcome` | string | `success` only if every executed scenario passed (FR-023). |
+| `DryRun` | bool | `true` when the run validated only and sent no HTTP requests. |
 | `BaseURL` | string | Target used. |
 | `Summary` | RunSummary | Counts. |
 | `Results` | []ScenarioResult | Per-scenario detail. |
 | `GlobalErrors` | []GlobalError | Input/parse/precondition errors that aborted the run (FR-005/008/019/020). |
+| `ReportDirectory` / `SummaryCSVPath` / `DetailedJSONPath` | string | Present only when CLI report artifacts were successfully created. |
+| `ReportError` | ReportWriteError | Present only when report persistence failed after scenario execution. |
 
 ### RunSummary
 | Field | Type | Notes |
@@ -189,8 +193,8 @@ Top-level structured JSON output (see `contracts/report.schema.json`).
 | `Title` | string | Scenario title. |
 | `Status` | string | `passed` / `failed` / `skipped`. |
 | `SkipReason` | string | Present when skipped (e.g., unavailable precondition). |
-| `Request` | RequestEcho | Method, resolved URL, sent headers (full values; v1 does not redact). |
-| `Expected` / `Actual` | ResponseEcho | Status/headers/body summaries. |
+| `Request` | RequestEcho | Method, resolved URL, sent headers (full values; v1 does not redact). Omitted for dry-run validation results because no request is sent. |
+| `Expected` / `Actual` | ResponseEcho | Status/headers/body summaries. `Actual` is omitted for dry-run validation results. |
 | `Diffs` | []AssertionDiff | One per mismatch (FR-022, SC-002). |
 | `TransportError` | string | Captured network/timeout error, if any. |
 

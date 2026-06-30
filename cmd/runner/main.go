@@ -1,13 +1,14 @@
 // Command runner is the CLI entry point for the API Test Runner. It parses
-// flags, builds an engine.RunInput, executes the run, writes the JSON report to
-// stdout, and sets the process exit code per contracts/cli.md.
+// flags, builds an engine.RunInput, executes the run, conditionally persists
+// report artifacts, writes the structured run report to stdout, and sets the
+// process exit code per contracts/cli.md.
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -20,7 +21,7 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout, stderr *os.File) int {
+func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("api-test-runner", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var (
@@ -29,6 +30,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		authConfig  = fs.String("auth-config", "", "required: path to auth config JSON")
 		maxParallel = fs.Int("max-parallelism", 8, "bound for concurrent independent scenarios (min 1)")
 		timeout     = fs.Duration("timeout", 30*time.Second, "per-request timeout (Go duration syntax)")
+		dryRun      = fs.Bool("dry-run", false, "validate parsing and execution planning without sending HTTP requests")
 	)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -39,16 +41,22 @@ func run(args []string, stdout, stderr *os.File) int {
 		BaseURL:        *baseURL,
 		MaxParallelism: *maxParallel,
 		Timeout:        *timeout,
+		DryRun:         *dryRun,
 	}
 
 	if *authConfig != "" {
 		cfg, err := auth.LoadFile(*authConfig)
 		if err != nil {
 			return emit(stdout, report.RunReport{
-				Outcome:      report.OutcomeFailure,
-				Summary:      report.RunSummary{},
-				Results:      []report.ScenarioResult{},
-				GlobalErrors: []report.GlobalError{{Kind: report.KindInput, File: *authConfig, Detail: "cannot load auth config: " + err.Error()}},
+				Outcome: report.OutcomeFailure,
+				DryRun:  *dryRun,
+				Summary: report.RunSummary{},
+				Results: []report.ScenarioResult{},
+				GlobalErrors: []report.GlobalError{{
+					Kind:   report.KindInput,
+					File:   *authConfig,
+					Detail: "cannot load auth config: " + err.Error(),
+				}},
 			})
 		}
 		in.Auth = cfg
@@ -62,15 +70,36 @@ func run(args []string, stdout, stderr *os.File) int {
 	return emit(stdout, rep)
 }
 
-// emit writes the report as a single JSON document to stdout and returns the
-// process exit code: 0 success, 1 scenario failure, 2 aborted with global errors.
-func emit(stdout *os.File, rep report.RunReport) int {
-	enc := json.NewEncoder(stdout)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(rep)
-	switch {
-	case len(rep.GlobalErrors) > 0:
+// emit writes the structured CLI run report to stdout and returns the process
+// exit code: 0 success, 1 scenario failure, 2 global or report-persistence
+// failure.
+func emit(stdout io.Writer, rep report.RunReport) int {
+	return emitAt(stdout, rep, time.Now().UTC())
+}
+
+func emitAt(stdout io.Writer, rep report.RunReport, now time.Time) int {
+	if len(rep.GlobalErrors) > 0 {
+		_ = report.EncodeJSON(stdout, report.PrintableASCIIReport(rep), true)
 		return 2
+	}
+	if rep.DryRun {
+		_ = report.EncodeJSON(stdout, report.PrintableASCIIReport(rep), true)
+		if rep.Outcome == report.OutcomeSuccess {
+			return 0
+		}
+		return 1
+	}
+
+	artifacts, err := report.WriteArtifacts(report.ReportRoot, now, rep)
+	if err != nil {
+		rep = rep.WithReportError(err)
+		_ = report.EncodeJSON(stdout, report.PrintableASCIIReport(rep), true)
+		return 2
+	}
+
+	rep = rep.WithArtifacts(artifacts)
+	_ = report.EncodeJSON(stdout, report.PrintableASCIIReport(rep), true)
+	switch {
 	case rep.Outcome == report.OutcomeSuccess:
 		return 0
 	default:

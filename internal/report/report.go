@@ -33,11 +33,16 @@ const (
 
 // RunReport is the top-level structured JSON output.
 type RunReport struct {
-	Outcome      string           `json:"outcome"`
-	BaseURL      string           `json:"baseUrl,omitempty"`
-	Summary      RunSummary       `json:"summary"`
-	Results      []ScenarioResult `json:"results"`
-	GlobalErrors []GlobalError    `json:"globalErrors,omitempty"`
+	Outcome          string            `json:"outcome"`
+	DryRun           bool              `json:"dryRun,omitempty"`
+	BaseURL          string            `json:"baseUrl,omitempty"`
+	Summary          RunSummary        `json:"summary"`
+	Results          []ScenarioResult  `json:"results"`
+	GlobalErrors     []GlobalError     `json:"globalErrors,omitempty"`
+	ReportDirectory  string            `json:"reportDirectory,omitempty"`
+	SummaryCSVPath   string            `json:"summaryCsvPath,omitempty"`
+	DetailedJSONPath string            `json:"detailedJsonPath,omitempty"`
+	ReportError      *ReportWriteError `json:"reportError,omitempty"`
 }
 
 // RunSummary holds the aggregate counts across all scenarios.
@@ -102,6 +107,9 @@ func (r *RunReport) ComputeOutcome() string {
 
 // Finalize recomputes Summary counts from Results and sets Outcome accordingly.
 func (r *RunReport) Finalize() {
+	if r.Results == nil {
+		r.Results = []ScenarioResult{}
+	}
 	r.Summary = RunSummary{}
 	for _, res := range r.Results {
 		r.Summary.Total++

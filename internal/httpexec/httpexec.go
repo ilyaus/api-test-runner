@@ -6,8 +6,10 @@ package httpexec
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -47,11 +49,15 @@ func Do(ctx context.Context, client *http.Client, req Request) (Response, error)
 	if len(req.Body) > 0 {
 		body = bytes.NewReader(req.Body)
 	}
+	validatedURL, err := validateRequestURL(req.URL)
+	if err != nil {
+		return Response{}, err
+	}
 	method := req.Method
 	if method == "" {
 		method = http.MethodGet
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, strings.ToUpper(method), req.URL, body)
+	httpReq, err := http.NewRequestWithContext(ctx, strings.ToUpper(method), validatedURL, body)
 	if err != nil {
 		return Response{}, err
 	}
@@ -72,4 +78,25 @@ func Do(ctx context.Context, client *http.Client, req Request) (Response, error)
 		headers[k] = resp.Header.Get(k)
 	}
 	return Response{StatusCode: resp.StatusCode, Headers: headers, Body: data}, nil
+}
+
+func validateRequestURL(rawURL string) (string, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", fmt.Errorf("invalid request URL: %w", err)
+	}
+	if !u.IsAbs() {
+		return "", fmt.Errorf("invalid request URL: URL must be absolute")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("invalid request URL: scheme must be http or https")
+	}
+	if u.Host == "" {
+		return "", fmt.Errorf("invalid request URL: host is required")
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("invalid request URL: user info is not allowed")
+	}
+
+	return u.String(), nil
 }

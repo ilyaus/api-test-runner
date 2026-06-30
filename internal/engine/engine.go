@@ -30,11 +30,17 @@ type RunInput struct {
 	Auth           auth.AuthConfig
 	MaxParallelism int
 	Timeout        time.Duration
+	DryRun         bool
 }
+
+const maxAllowedParallelism = 1000
 
 func (in RunInput) normalized() RunInput {
 	if in.MaxParallelism < 1 {
 		in.MaxParallelism = 1
+	}
+	if in.MaxParallelism > maxAllowedParallelism {
+		in.MaxParallelism = maxAllowedParallelism
 	}
 	if in.Timeout <= 0 {
 		in.Timeout = 30 * time.Second
@@ -48,7 +54,7 @@ func (in RunInput) normalized() RunInput {
 // report itself (FR-022, FR-023).
 func Run(ctx context.Context, in RunInput) (report.RunReport, error) {
 	in = in.normalized()
-	rep := report.RunReport{BaseURL: in.BaseURL}
+	rep := report.RunReport{BaseURL: in.BaseURL, DryRun: in.DryRun}
 
 	if gerrs := validateInputs(in); len(gerrs) > 0 {
 		rep.GlobalErrors = gerrs
@@ -69,11 +75,22 @@ func Run(ctx context.Context, in RunInput) (report.RunReport, error) {
 		return rep, nil
 	}
 
+	if gerrs := validateRequestSubstitutionPlaceholders(files); len(gerrs) > 0 {
+		rep.GlobalErrors = gerrs
+		rep.Finalize()
+		return rep, nil
+	}
+
 	// Build the execution plan from declared preconditions (resolvability +
 	// acyclicity validated here). Stateless files yield a single level.
 	plan, gerrs := buildPlan(files)
 	if len(gerrs) > 0 {
 		rep.GlobalErrors = gerrs
+		rep.Finalize()
+		return rep, nil
+	}
+	if in.DryRun {
+		rep.Results = dryRunResults(plan)
 		rep.Finalize()
 		return rep, nil
 	}
@@ -84,6 +101,24 @@ func Run(ctx context.Context, in RunInput) (report.RunReport, error) {
 
 	rep.Finalize()
 	return rep, nil
+}
+
+// dryRunResults returns one validation-only success result per scenario in
+// planned execution order. No request details are populated because dry-run mode
+// stops before any HTTP execution occurs.
+func dryRunResults(plan execPlan) []report.ScenarioResult {
+	var results []report.ScenarioResult
+	for _, level := range plan.Levels {
+		for _, ref := range level {
+			results = append(results, report.ScenarioResult{
+				File:     ref.file.Path,
+				Scenario: ref.scenario.Number,
+				Title:    ref.scenario.Title,
+				Status:   report.StatusPassed,
+			})
+		}
+	}
+	return results
 }
 
 // scenarioRef pairs a scenario with its owning file for execution and reporting.

@@ -7,10 +7,9 @@ Base URL: `http://localhost:8080`
 ## Runtime Preconditions
 
 | Variable | Source | Required By | Runner Behavior |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `CREATED_NOTE_ID_1` | `POST /notes` Scenario 1 response `.noteId` | Scenarios 1 | Skip dependent scenarios if unavailable |
 | `CREATED_NOTE_GROUP_ID_1` | `POST /notes` Scenario 1 response `.noteGroupId` | Scenarios 1 | Skip dependent scenarios if unavailable |
-
 
 > Scenario 1 creates the canonical test note. `CREATED_NOTE_ID_1` and `CREATED_NOTE_GROUP_ID_1` are
 > reused across other endpoint scenario files (GET, PATCH, DELETE, replies, note-group operations).
@@ -67,9 +66,9 @@ note and receives a `201` response with the full `Note` schema and a `Location` 
   "tags": [
     { "tagKey": "category", "tagValue": "qa-test" }
   ],
-  "createdBy": "<present_string>",
-  "createdAt": "<present_string>",
-  "updatedAt": "<present_string>",
+  "createdBy": "<string>",
+  "createdAt": "<datetime>",
+  "updatedAt": "<datetime>",
   "replyCount": 0
 }
 ```

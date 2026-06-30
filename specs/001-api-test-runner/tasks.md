@@ -154,6 +154,42 @@ Single Go project (per plan.md): `cmd/` entry points, `internal/` layered packag
 - [X] T043 Repair the corrupted fixture `docs/samples/POST-notes.md` (currently contains duplicated/interleaved content) so it parses as a single valid file
 - [X] T044 [P] Add a micro-benchmark in `internal/engine/engine_bench_test.go` asserting sub-millisecond per-scenario engine overhead (constitution performance goal)
 - [X] T045 Run `go vet ./...`, `gofmt -l .`, and `CGO_ENABLED=0 go build ./...` for both entry points; fix any findings
+- [X] T046 [P] Add substitution parser unit coverage in `internal/interpolate/substitution_test.go` for `<string_of_N_characters>` and `<array_of_N_SchemaName_objects>` token parsing (valid + malformed cases)
+- [X] T047 Add request-substitution validation in `internal/engine` so malformed/unsupported endpoint or payload placeholders fail fast with `GlobalError` diagnostics before execution; add `internal/engine/resolve_test.go` coverage for both validation helpers and `Run`-level error reporting
+
+---
+
+## Phase 8: Remaining Verification After Placeholder Hardening
+
+**Purpose**: Keep the completed implementation aligned with the updated placeholder catalog and sample scenarios.
+
+- [X] T048 [P] Run full repository validation from repo root (`.`): `go test ./...`, `go vet ./...`, `gofmt -l .`, and `CGO_ENABLED=0 go build ./...`; record any failures before fixing.
+- [X] T049 [P] Add assertion coverage for `<string>` and `<datetime>` in `internal/assert/assert_test.go`, because the catalog now treats them as first-class assertion placeholders.
+- [X] T050 [P] Add a sample-driven integration test in `tests/integration/placeholders_test.go` that loads `docs/samples/POST-notes.md` and `docs/samples/GET-notes-noteId.md` against `httptest`, proving auth substitution, runtime `{CREATED_NOTE_ID_1}` injection, and typed assertions work together.
+- [X] T051 Confirm placeholder behavior remains in sync across `docs/placeholder-catalog.md`, `specs/001-api-test-runner/spec.md`, `internal/interpolate/substitution.go`, and `internal/engine/resolve.go` whenever new placeholder forms are introduced.
+
+---
+
+## Phase 9: Small Change - Add `<number>` Assertion Placeholder
+
+**Purpose**: Add the `<number>` assertion placeholder as a small, body-only enhancement without reopening the broader placeholder design.
+
+- [ ] T052 [P] Add unit coverage in `internal/assert/assert_test.go` proving `<number>` matches JSON numeric response fields and fails for non-numeric values.
+- [ ] T053 [P] Add or extend `tests/integration/placeholders_test.go` so an end-to-end run exercises `<number>` in an expected response body.
+- [ ] T054 Implement `<number>` support in `internal/assert/assert.go` as a body-only semantic assertion token for JSON numeric values; do not extend header matching or embedded string-pattern behavior.
+- [ ] T055 Update `docs/placeholder-catalog.md` and keep `specs/001-api-test-runner/spec.md` aligned with the `<number>` placeholder semantics.
+- [ ] T056 Run targeted validation for the small change with the narrowest useful Go test commands covering `internal/assert` and placeholder integration behavior.
+
+---
+
+## Phase 10: Small Change - Add CLI `--dry-run`
+
+**Purpose**: Validate parsing and execution readiness without sending HTTP requests.
+
+- [X] T057 [P] Add dry-run coverage in integration and report-output tests so dependency validation and CLI output are exercised without any network execution.
+- [X] T058 Implement `RunInput.DryRun` plus the `--dry-run` CLI flag so the engine stops after parsing, placeholder validation, and precondition planning, returning validation-only results in plan order.
+- [X] T059 [P] Extend the structured stdout report schema and related report-output contracts with a `dryRun` indicator so validation-only runs are explicit to automation.
+- [X] T060 [P] Update the 001 feature spec, data model, quickstart, CLI contract, and README to document dry-run behavior and expected output.
 
 ---
 
@@ -165,6 +201,9 @@ Single Go project (per plan.md): `cmd/` entry points, `internal/` layered packag
 - **Foundational (Phase 2)**: Depends on Setup — BLOCKS all user stories
 - **User Stories (Phases 3–6)**: All depend on Foundational. US1 is the MVP. US2 builds on the engine seam (auth/inputs). US3 adds the planner + concurrency. US4 hardens the parser. They share `internal/engine/engine.go`, so engine-touching tasks across stories are sequential, not parallel.
 - **Polish (Phase 7)**: Depends on the targeted stories being complete
+- **Remaining Verification (Phase 8)**: Depends on placeholder hardening and the completed implementation phases
+- **Small Change - `<number>` (Phase 9)**: Depends on Phase 8 and existing placeholder hardening; scoped to assertion behavior, docs/spec alignment, and targeted validation
+- **Small Change - `--dry-run` (Phase 10)**: Depends on the completed execution/planning/report-output flows and is scoped to validation-only orchestration, CLI wiring, schemas, and docs
 
 ### User Story Dependencies
 
@@ -179,6 +218,8 @@ Single Go project (per plan.md): `cmd/` entry points, `internal/` layered packag
 - T024 (auth interpolation) depends on T023; T025/T026 depend on T024/T023
 - T033 (var interpolation) depends on T007; T034/T035 depend on T032 and T033
 - T039 depends on T038
+- T054 depends on T052; T056 depends on T053 and T054; T055 can proceed in parallel with T054 once semantics are fixed
+- T058 depends on T057 for coverage and T059/T060 can land alongside it once dry-run output semantics are fixed
 
 ---
 
@@ -188,6 +229,8 @@ Single Go project (per plan.md): `cmd/` entry points, `internal/` layered packag
 - **Foundational**: T005, T006, T007 in parallel (different packages); T008 then T009.
 - **Within a story**: all `[P]` test tasks first (different files), then `[P]` implementation tasks in separate packages.
 - **Cross-story (with capacity)**: after Foundational, US1/US2/US3/US4 can progress in parallel **except** for the shared `internal/engine/engine.go` tasks (T017, T019, T025, T026, T034, T035, T039), which must be serialized.
+- **Small `<number>` change**: T052 and T053 can be written in parallel; T054 follows; T055 can land alongside or immediately after T054; T056 finishes the slice.
+- **Small `--dry-run` change**: T057 can proceed before T058; T059 and T060 are parallel once the output shape is fixed.
 
 ### Parallel Example: User Story 1
 

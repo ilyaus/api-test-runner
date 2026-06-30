@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ilyaus/api-test-runner/internal/auth"
@@ -150,6 +151,48 @@ func TestPreconditionMissingProducerFailsFast(t *testing.T) {
 	}
 	if len(rep.Results) != 0 {
 		t.Fatalf("no scenarios should run when a precondition is unresolved, got %+v", rep.Results)
+	}
+}
+
+func TestDryRunValidatesPreconditionsWithoutExecutingRequests(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	rep, err := engine.Run(context.Background(), engine.RunInput{
+		Inputs: []engine.FileInput{
+			{Path: "GET-notes-noteId.md", Content: getNote},
+			{Path: "POST-notes.md", Content: postNotes},
+		},
+		BaseURL: srv.URL,
+		Auth:    notesAuth(),
+		DryRun:  true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.DryRun {
+		t.Fatal("expected dryRun report")
+	}
+	if rep.Outcome != report.OutcomeSuccess {
+		t.Fatalf("outcome = %s, want success", rep.Outcome)
+	}
+	if rep.Summary.Total != 2 || rep.Summary.Passed != 2 || rep.Summary.Failed != 0 || rep.Summary.Skipped != 0 {
+		t.Fatalf("unexpected summary: %+v", rep.Summary)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("dry-run sent %d HTTP requests", hits.Load())
+	}
+	for _, res := range rep.Results {
+		if res.Status != report.StatusPassed {
+			t.Fatalf("result status = %s, want passed: %+v", res.Status, res)
+		}
+		if res.Request != nil || res.Actual != nil || res.TransportError != "" {
+			t.Fatalf("dry-run result included execution details: %+v", res)
+		}
 	}
 }
 

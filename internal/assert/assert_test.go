@@ -55,10 +55,69 @@ func TestUUIDTokenRejectsNonUUID(t *testing.T) {
 	}
 }
 
+func TestStringTokenRequiresString(t *testing.T) {
+	exp := model.ExpectedResult{StatusCode: 200, Body: raw(`{"createdBy":"<string>"}`)}
+
+	if d := Assert(exp, httpexec.Response{StatusCode: 200, Body: []byte(`{"createdBy":"test-user"}`)}); len(d) != 0 {
+		t.Fatalf("expected string token to pass, got %+v", d)
+	}
+
+	d := Assert(exp, httpexec.Response{StatusCode: 200, Body: []byte(`{"createdBy":123}`)})
+	if len(d) != 1 || d[0].Path != "createdBy" || d[0].Expected != "<string>" {
+		t.Fatalf("want string token diff, got %+v", d)
+	}
+}
+
+func TestNumberTokenRequiresJSONNumber(t *testing.T) {
+	exp := model.ExpectedResult{StatusCode: 200, Body: raw(`{"replyCount":"<number>"}`)}
+
+	if d := Assert(exp, httpexec.Response{StatusCode: 200, Body: []byte(`{"replyCount":2}`)}); len(d) != 0 {
+		t.Fatalf("expected number token to pass, got %+v", d)
+	}
+
+	d := Assert(exp, httpexec.Response{StatusCode: 200, Body: []byte(`{"replyCount":"2"}`)})
+	if len(d) != 1 || d[0].Path != "replyCount" || d[0].Expected != "<number>" {
+		t.Fatalf("want number token diff, got %+v", d)
+	}
+}
+
+func TestDatetimeTokenRequiresRFC3339String(t *testing.T) {
+	exp := model.ExpectedResult{StatusCode: 200, Body: raw(`{"createdAt":"<datetime>"}`)}
+
+	if d := Assert(exp, httpexec.Response{StatusCode: 200, Body: []byte(`{"createdAt":"2026-06-15T12:00:01Z"}`)}); len(d) != 0 {
+		t.Fatalf("expected datetime token to pass, got %+v", d)
+	}
+
+	d := Assert(exp, httpexec.Response{StatusCode: 200, Body: []byte(`{"createdAt":"06/15/2026 12:00:01"}`)})
+	if len(d) != 1 || d[0].Path != "createdAt" || d[0].Expected != "<datetime>" {
+		t.Fatalf("want datetime token diff, got %+v", d)
+	}
+}
+
 func TestNestedAndArrayMatching(t *testing.T) {
 	exp := model.ExpectedResult{StatusCode: 200, Body: raw(`{"meta":{"ok":true},"items":["<present_string>"]}`)}
 	actual := []byte(`{"meta":{"ok":true,"x":1},"items":["a","b"]}`)
 	if d := Assert(exp, httpexec.Response{StatusCode: 200, Body: actual}); len(d) != 0 {
 		t.Fatalf("expected pass, got %+v", d)
+	}
+}
+
+func TestNumberTokenDoesNotApplyToHeaders(t *testing.T) {
+	exp := model.ExpectedResult{StatusCode: 200, Headers: map[string]string{"X-Count": "<number>"}}
+	resp := httpexec.Response{StatusCode: 200, Headers: map[string]string{"X-Count": "2"}}
+
+	d := Assert(exp, resp)
+	if len(d) != 1 || d[0].Kind != "header" || d[0].Expected != "<number>" {
+		t.Fatalf("want header diff for unsupported <number> header use, got %+v", d)
+	}
+}
+
+func TestNumberTokenDoesNotApplyToEmbeddedStringPatterns(t *testing.T) {
+	exp := model.ExpectedResult{StatusCode: 200, Headers: map[string]string{"Location": "/notes/<number>"}}
+	resp := httpexec.Response{StatusCode: 200, Headers: map[string]string{"Location": "/notes/2"}}
+
+	d := Assert(exp, resp)
+	if len(d) != 1 || d[0].Kind != "header" || d[0].Expected != "/notes/<number>" {
+		t.Fatalf("want header diff for unsupported embedded <number>, got %+v", d)
 	}
 }

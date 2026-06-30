@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 
 	"github.com/ilyaus/api-test-runner/internal/parser"
 	"github.com/ilyaus/api-test-runner/internal/report"
@@ -68,6 +69,13 @@ func gatherFiles(in RunInput) ([]*parsedFile, []report.GlobalError) {
 	return files, nil
 }
 
+func resolveScenariosPath(userPath string) (string, error) {
+	if userPath == "" {
+		return "", fmt.Errorf("scenarios path is required (--scenarios)")
+	}
+	return filepath.Abs(userPath)
+}
+
 func gatherSources(in RunInput) ([]rawFile, []report.GlobalError) {
 	if len(in.Inputs) > 0 {
 		raws := make([]rawFile, 0, len(in.Inputs))
@@ -76,7 +84,11 @@ func gatherSources(in RunInput) ([]rawFile, []report.GlobalError) {
 		}
 		return raws, nil
 	}
-	paths, err := discover(in.ScenariosPath)
+	scenariosPath, err := resolveScenariosPath(in.ScenariosPath)
+	if err != nil {
+		return nil, []report.GlobalError{{Kind: report.KindInput, Detail: err.Error()}}
+	}
+	paths, err := discover(scenariosPath)
 	if err != nil {
 		return nil, []report.GlobalError{{Kind: report.KindInput, Detail: "cannot read scenarios path: " + err.Error()}}
 	}

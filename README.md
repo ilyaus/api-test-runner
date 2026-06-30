@@ -3,8 +3,9 @@
 A pure-Go runner that executes REST API test scenarios written in Markdown. It
 compiles human-readable scenario files into HTTP requests, runs them with bounded
 concurrency while honoring cross-scenario preconditions, semantically asserts the
-responses, and emits a single structured JSON report. The same engine ships as a
-CLI and as an AWS Lambda handler.
+responses, and emits a structured JSON run report to stdout. Successful non-dry
+CLI runs also persist durable JSON and CSV report artifacts on disk. The same
+engine ships as a CLI and as an AWS Lambda handler.
 
 ## Features
 
@@ -25,8 +26,8 @@ CLI and as an AWS Lambda handler.
   state is thread-safe.
 - **Strict validation** — malformed files abort the run with a precise,
   author-actionable diagnostic (file + section + rule).
-- **Single JSON report** — machine-readable, conforming to
-  [`contracts/report.schema.json`](specs/001-api-test-runner/contracts/report.schema.json).
+- **Report artifacts** — CLI runs without global errors create a detailed JSON
+  report plus a CSV summary under `reports/<run-id>/`.
 - **Pure Go, zero CGO** — one static binary; deploys to Lambda on a custom
   runtime.
 
@@ -47,19 +48,31 @@ api-test-runner \
   --scenarios <path>        # required: file or directory (recursively discovered)
   --base-url <url>          # required: target REST API base URL (authoritative)
   --auth-config <path>      # required: path to auth config JSON
+  [--dry-run]               # optional: validate parsing/planning only; send no HTTP requests
   [--max-parallelism <n>]   # optional: concurrency bound (default 8, min 1)
   [--timeout <duration>]    # optional: per-request timeout (default 30s, Go duration syntax)
 ```
 
 | Flag | Required | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `--scenarios` | yes | — | Scenario file or directory (recursively discovered). |
 | `--base-url` | yes | — | Authoritative target base URL. All requests go here regardless of any `Base URL` written inside a scenario file. |
 | `--auth-config` | yes | — | Path to the auth-config JSON (see [`contracts/auth-config.schema.json`](specs/001-api-test-runner/contracts/auth-config.schema.json)). |
+| `--dry-run` | no | `false` | Parse and validate execution readiness only; send no HTTP requests. |
 | `--max-parallelism` | no | `8` | Upper bound on concurrent independent scenarios. |
 | `--timeout` | no | `30s` | Per-request HTTP timeout (Go duration syntax). |
 
-The full JSON report is written to **stdout**; diagnostics go to **stderr**.
+CLI stdout is always a single structured JSON run report. For non-dry runs
+without global errors, the runner also writes a detailed JSON report and CSV
+summary under `reports/<run-id>/`; the stdout JSON includes
+`reportDirectory`, `summaryCsvPath`, and `detailedJsonPath`. Global-error runs,
+dry runs, and report-write failures create no report files. Diagnostics go to
+**stderr**.
+
+When `--dry-run` is set, the runner still parses scenarios, validates auth and
+request placeholders, and verifies precondition planning, but it stops before
+sending any HTTP requests. Successful dry runs set `"dryRun": true` in the
+structured stdout report and produce no artifact files.
 
 ### Examples
 
@@ -68,19 +81,35 @@ The full JSON report is written to **stdout**; diagnostics go to **stderr**.
 api-test-runner --scenarios docs/samples/POST-notes.md \
   --base-url https://api.example.com --auth-config ./auth.json
 
-# Recursive folder, higher parallelism, capture JSON
+# Validation only
 api-test-runner --scenarios ./scenarios --base-url https://api.example.com \
-  --auth-config ./auth.json --max-parallelism 16 > report.json
+  --auth-config ./auth.json --dry-run
+
+# Recursive folder, higher parallelism, capture the structured CLI report
+api-test-runner --scenarios ./scenarios --base-url https://api.example.com \
+  --auth-config ./auth.json --max-parallelism 16 > cli-output.json
 echo "exit=$?"
 ```
+
+Successful, scenario-failed, and skipped-scenario runs that have no global errors
+and are not dry runs produce:
+
+```text
+reports/<run-id>/<run-id>_summary.csv
+reports/<run-id>/<run-id>_run.json
+```
+
+The stdout JSON report includes `outcome`, aggregate `summary`, scenario
+`results`, any `globalErrors`, and, when reports are created, the
+`reportDirectory`, `summaryCsvPath`, and `detailedJsonPath` fields.
 
 ### Exit codes
 
 | Code | Meaning |
-|---|---|
+| --- | --- |
 | `0` | Run completed and `outcome == "success"` (every executed scenario passed). |
 | `1` | Run completed but `outcome == "failure"` (≥1 scenario failed). |
-| `2` | Run aborted with global errors (invalid input, parse error, unresolved/circular precondition). |
+| `2` | Run aborted with global errors or failed while persisting report artifacts. |
 
 ### Auth config
 
@@ -101,9 +130,8 @@ Values may also be supplied via environment variables of the same `NAME`.
 ## Lambda usage
 
 The Lambda entry point (`cmd/lambda`) decodes an invocation event into the same
-`RunInput` and returns the `RunReport` as the function result. Behavior is
-identical to the CLI; only the transport differs (function return value vs. stdout
-+ exit code).
+`RunInput` and returns the `RunReport` as the function result. Report artifact
+creation is a CLI concern; Lambda continues to return the detailed report.
 
 Handler signature:
 
@@ -126,7 +154,7 @@ Request event:
 ```
 
 | Field | Required | Notes |
-|---|---|---|
+| --- | --- | --- |
 | `scenariosInline` | one of `scenariosInline` / `scenarios` | Inline `{path, content}` files; avoids filesystem access in Lambda. |
 | `scenarios` | one of `scenariosInline` / `scenarios` | Path/URI form when files are mounted/available. |
 | `baseUrl` | yes | Authoritative target. |

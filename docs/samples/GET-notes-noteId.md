@@ -7,7 +7,7 @@ Base URL: `http://localhost:8080`
 ## Runtime Preconditions
 
 | Variable | Source | Required By | Runner Behavior |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `CREATED_NOTE_ID_1` | `POST /notes` Scenario 1 response `.noteId` | Scenario 1 | Skip dependent scenarios if unavailable |
 
 > Scenario 1 (happy path) requires a note that already exists. Reuse `CREATED_NOTE_ID_1` produced
@@ -42,14 +42,14 @@ Base URL: `http://localhost:8080`
 
 ```json
 {
-  "noteId": "<present_string>",
-  "noteGroupId": "<present_string>",
+  "noteId": "<uuid>",
+  "noteGroupId": "<uuid>",
   "depth": 0,
-  "content": "<present_string>",
+  "content": "<string>",
   "status": "ACTIVE",
-  "createdBy": "<present_string>",
-  "createdAt": "<present_string>",
-  "updatedAt": "<present_string>",
+  "createdBy": "<string>",
+  "createdAt": "<datetime>",
+  "updatedAt": "<datetime>",
   "replyCount": 0
 }
 ```

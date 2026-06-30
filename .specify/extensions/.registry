@@ -14,6 +14,30 @@
       },
       "registered_skills": [],
       "installed_at": "2026-06-20T04:37:51.528658+00:00"
+    },
+    "sdd-qa": {
+      "version": "0.0.1",
+      "source": "local",
+      "manifest_hash": "sha256:b21efc9ae6bbcebedbdf35556ea4d963f78fbb17124f4c57dbf406f8c85a7725",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "copilot": [
+          "speckit.sdd-qa.run",
+          "speckit.sdd-qa.generate-api-tests",
+          "speckit.sdd-qa.run-api-tests",
+          "speckit.sdd-qa.analyze-spec",
+          "speckit.sdd-qa.analyze-test-results",
+          "speckit.sdd-qa.refine-api-tests",
+          "speckit.sdd-qa.generate-cli-tests",
+          "speckit.sdd-qa.run-cli-tests",
+          "speckit.sdd-qa.analyze-cli-spec",
+          "speckit.sdd-qa.analyze-cli-test-results",
+          "speckit.sdd-qa.refine-cli-tests"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-06-24T12:53:07.662822+00:00"
     }
   }
 }

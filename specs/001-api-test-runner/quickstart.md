@@ -38,6 +38,15 @@ Create `auth.json` per [`contracts/auth-config.schema.json`](./contracts/auth-co
 
 Each scenario below maps to spec requirements/success criteria. Run against a reachable API (or the in-repo `httptest` mock used by integration tests).
 
+### V0 — Dry-run validation only (FR-005a, FR-019, FR-020)
+
+```bash
+bin/api-test-runner --scenarios docs/samples \
+  --base-url https://api.example.com --auth-config ./auth.json --dry-run
+```
+
+**Expected**: exit `0`; stdout is the structured run report, includes `"dryRun": true`, reports the discovered scenarios in `summary`, and creates no files under `reports/`.
+
 ### V1 — Execute a single file (US1 / FR-001, FR-014, FR-015, SC-001)
 
 ```bash
@@ -46,7 +55,7 @@ bin/api-test-runner --scenarios docs/samples/POST-notes.md \
 echo "exit=$?"
 ```
 
-**Expected**: stdout is a JSON document validating against [`report.schema.json`](./contracts/report.schema.json); one `results[]` entry per scenario; exit `0` if all passed, `1` if any failed.
+**Expected**: stdout is a JSON document validating against [`report.schema.json`](./contracts/report.schema.json); one `results[]` entry per scenario; `reportDirectory`, `summaryCsvPath`, and `detailedJsonPath` are present; exit `0` if all passed, `1` if any failed.
 
 ### V2 — Recursive folder discovery (US1 / FR-002, SC-001, clarify Q5)
 
@@ -118,6 +127,7 @@ go vet ./... && CGO_ENABLED=0 go build ./...
 
 ## Done-when checklist
 
+- [ ] V0 behaves as described above.
 - [ ] V1–V10 behave as described above.
 - [ ] `go test ./...` passes with co-located unit tests for every parsing rule, interpolator, and assertion validator (constitution TDD).
 - [ ] Report output validates against `contracts/report.schema.json`; auth input validates against `contracts/auth-config.schema.json`.
