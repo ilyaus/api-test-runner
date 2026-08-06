@@ -10,20 +10,41 @@ import (
 	"github.com/ilyaus/api-test-runner/internal/report"
 )
 
-// validateInputs checks required inputs before any scenario executes. Base URL
-// and scenarios source are validated here (US1, FR-005); the auth config is
-// validated in validateAuth (US2).
+// validateInputs checks inputs needed for the selected run mode before any
+// scenario executes. Dry runs only need scenario sources because they do not
+// execute requests or resolve authentication.
 func validateInputs(in RunInput) []report.GlobalError {
 	var errs []report.GlobalError
+	if len(in.Inputs) == 0 && in.ScenariosPath == "" {
+		errs = append(errs, report.GlobalError{Kind: report.KindInput, Detail: "scenarios path is required (--scenarios)"})
+	}
+	if in.DryRun {
+		return errs
+	}
 	if in.BaseURL == "" {
 		errs = append(errs, report.GlobalError{Kind: report.KindInput, Detail: "base URL is required (--base-url)"})
 	} else if u, err := url.ParseRequestURI(in.BaseURL); err != nil || u.Scheme == "" || u.Host == "" {
 		errs = append(errs, report.GlobalError{Kind: report.KindInput, Detail: "base URL is not a valid absolute URL: " + in.BaseURL})
 	}
-	if len(in.Inputs) == 0 && in.ScenariosPath == "" {
-		errs = append(errs, report.GlobalError{Kind: report.KindInput, Detail: "scenarios path is required (--scenarios)"})
+	errs = append(errs, validateAuthenticationMode(in)...)
+	if err := in.TokenProvider.Validate(); err != nil {
+		errs = append(errs, report.GlobalError{
+			Kind:   report.KindInput,
+			Detail: "invalid token provider config: " + err.Error(),
+		})
 	}
-	errs = append(errs, validateAuth(in)...)
+	if in.UseSessionId && in.TokenProvider.IsZero() {
+		errs = append(errs, report.GlobalError{
+			Kind:   report.KindInput,
+			Detail: "--use-session-id requires token provider config",
+		})
+	}
+	if in.UseEntitlements && in.Domain == "" && in.TokenProvider.Enabled() {
+		errs = append(errs, report.GlobalError{
+			Kind:   report.KindInput,
+			Detail: "--domain is required when --use-entitlements is used with token provider",
+		})
+	}
 	return errs
 }
 

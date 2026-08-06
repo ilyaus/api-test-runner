@@ -1,8 +1,12 @@
 // Package planner builds a producer→consumer execution plan from the runtime
 // preconditions declared across a set of scenario files. It validates that every
-// declared precondition has exactly one producer (FR-019), detects circular
-// dependencies (FR-020), and emits topologically ordered execution levels in
-// which independent scenarios may run concurrently (FR-018/FR-018a).
+// declared precondition has exactly one producer (FR-019), that every
+// {VARIABLE} reference actually consumed by a scenario resolves to a producer
+// (FR-018, FR-019), detects circular dependencies (FR-020), and emits
+// topologically ordered execution levels in which independent scenarios may
+// run concurrently (FR-018/FR-018a). Scenarios annotated as a variable's
+// cleanup owner are additionally ordered after every other consumer of that
+// variable, so destructive cleanup never races an in-progress consumer.
 package planner
 
 import (
@@ -73,11 +77,47 @@ func indexNodes(nodes []Node) map[*model.Scenario]int {
 // resolveEdges matches each declared precondition to its single producer
 // scenario, records the produced value on that producer, and returns the
 // producer→consumer dependency edges as adjacency lists keyed by node index.
+//
+// Dependency edges come from three sources, in order:
+//
+//  1. Explicit Required By scenario numbers declared alongside each
+//     precondition (resolved within the declaring file).
+//  2. Every scenario's inferred Consumes list — the {VARIABLE} tokens actually
+//     referenced in its endpoint, payload, or expected body — regardless of
+//     whether the Required By column happens to name that scenario. This
+//     closes a race where a Required By cell omits a scenario that still
+//     depends on the value (FR-018).
+//  3. Cleanup-owner scenarios (Required By cells annotated "(cleanup owner)"):
+//     every other consumer of the same variable, across any file, is ordered
+//     before the cleanup owner so destructive cleanup cannot race a
+//     still-running consumer.
 func resolveEdges(files []*model.ScenarioFile, nodes []Node, index map[*model.Scenario]int) (map[int][]int, []report.GlobalError) {
-	edges := map[int][]int{}
-	seenEdge := map[[2]int]bool{}
 	var errs []report.GlobalError
 
+	producerByVar := map[string]int{}
+	unsatisfiable := map[string]bool{}
+	consumersByVar := map[string]map[int]bool{}
+	cleanupOwnersByVar := map[string]map[int]bool{}
+
+	addConsumer := func(variable string, idx int) {
+		set, ok := consumersByVar[variable]
+		if !ok {
+			set = map[int]bool{}
+			consumersByVar[variable] = set
+		}
+		set[idx] = true
+	}
+	addCleanupOwner := func(variable string, idx int) {
+		set, ok := cleanupOwnersByVar[variable]
+		if !ok {
+			set = map[int]bool{}
+			cleanupOwnersByVar[variable] = set
+		}
+		set[idx] = true
+	}
+
+	// Pass 1: resolve exactly one producer per declared precondition; record
+	// explicit Required By consumers and validate cleanup-owner declarations.
 	for _, f := range files {
 		for pi := range f.Preconditions {
 			pc := &f.Preconditions[pi]
@@ -88,6 +128,7 @@ func resolveEdges(files []*model.ScenarioFile, nodes []Node, index map[*model.Sc
 					File:   f.Path,
 					Detail: fmt.Sprintf("precondition %q cannot be satisfied: no provided scenario produces it (source %q, required by %v)", pc.Variable, pc.Source.Raw, pc.RequiredBy),
 				})
+				unsatisfiable[pc.Variable] = true
 				continue
 			}
 			if len(producers) > 1 {
@@ -96,29 +137,131 @@ func resolveEdges(files []*model.ScenarioFile, nodes []Node, index map[*model.Sc
 					File:   f.Path,
 					Detail: fmt.Sprintf("precondition %q is ambiguous: %d scenarios match producer %q", pc.Variable, len(producers), pc.Source.ProducerOp),
 				})
+				unsatisfiable[pc.Variable] = true
 				continue
 			}
 			prod := producers[0]
 			recordProduced(nodes[prod].Scenario, pc)
+			producerByVar[pc.Variable] = prod
 
-			for _, consumerNum := range pc.RequiredBy {
-				cons, ok := findScenario(f, consumerNum, index)
+			for _, ref := range pc.RequiredBy {
+				if cons, ok := resolveScenarioRef(ref, f, nodes, index); ok {
+					addConsumer(pc.Variable, cons)
+				}
+			}
+
+			for _, ref := range pc.CleanupOwners {
+				owner, ok := resolveScenarioRef(ref, f, nodes, index)
 				if !ok {
+					errs = append(errs, report.GlobalError{
+						Kind: report.KindPrecondition,
+						File: f.Path,
+						Detail: fmt.Sprintf(
+							"precondition %q names cleanup owner %s, which does not exist",
+							pc.Variable, scenarioRefLabel(ref),
+						),
+					})
 					continue
 				}
-				key := [2]int{prod, cons}
-				if prod != cons && !seenEdge[key] {
-					seenEdge[key] = true
-					edges[prod] = append(edges[prod], cons)
+				if !scenarioConsumesVariable(nodes[owner].Scenario, pc.Variable) {
+					errs = append(errs, report.GlobalError{
+						Kind: report.KindPrecondition,
+						File: f.Path,
+						Detail: fmt.Sprintf(
+							"precondition %q names %s as cleanup owner, but that scenario does not reference {%s}",
+							pc.Variable, scenarioRefLabel(ref), pc.Variable,
+						),
+					})
+					continue
 				}
+				addConsumer(pc.Variable, owner)
+				addCleanupOwner(pc.Variable, owner)
 			}
 		}
 	}
+
+	// Pass 2: infer additional consumers directly from {VARIABLE} references,
+	// independent of the Required By column. A variable already known to be
+	// unsatisfiable (pass 1) is skipped here to avoid a duplicate diagnostic.
+	for idx, n := range nodes {
+		for _, variable := range n.Scenario.Consumes {
+			if unsatisfiable[variable] {
+				continue
+			}
+			if _, ok := producerByVar[variable]; !ok {
+				errs = append(errs, report.GlobalError{
+					Kind: report.KindPrecondition,
+					File: n.File.Path,
+					Detail: fmt.Sprintf(
+						"scenario %d references {%s}, but no scenario declares it as a produced precondition value",
+						n.Scenario.Number, variable,
+					),
+				})
+				unsatisfiable[variable] = true
+				continue
+			}
+			addConsumer(variable, idx)
+		}
+	}
+
 	if len(errs) > 0 {
 		sortErrors(errs)
 		return nil, errs
 	}
-	return edges, nil
+
+	es := newEdgeSet()
+
+	// Pass 3: producer → consumer edges.
+	for variable, prod := range producerByVar {
+		for cons := range consumersByVar[variable] {
+			es.add(prod, cons)
+		}
+	}
+
+	// Pass 4: consumer → cleanup-owner edges.
+	for variable, owners := range cleanupOwnersByVar {
+		for cons := range consumersByVar[variable] {
+			for owner := range owners {
+				es.add(cons, owner)
+			}
+		}
+	}
+
+	return es.edges, nil
+}
+
+// edgeSet accumulates producer→consumer edges with self-loop and duplicate
+// suppression.
+type edgeSet struct {
+	edges map[int][]int
+	seen  map[[2]int]bool
+}
+
+func newEdgeSet() *edgeSet {
+	return &edgeSet{edges: map[int][]int{}, seen: map[[2]int]bool{}}
+}
+
+func (es *edgeSet) add(from, to int) {
+	if from == to {
+		return
+	}
+	key := [2]int{from, to}
+	if es.seen[key] {
+		return
+	}
+	es.seen[key] = true
+	es.edges[from] = append(es.edges[from], to)
+}
+
+// scenarioConsumesVariable reports whether s references variable via a
+// {VARIABLE} token in its endpoint, payload, or expected body.
+func scenarioConsumesVariable(s *model.Scenario, variable string) bool {
+	for _, v := range s.Consumes {
+		if v == variable {
+			return true
+		}
+	}
+	return false
 }
 
 // matchProducers returns the node indices whose scenario produces the
@@ -165,6 +308,46 @@ func findScenario(f *model.ScenarioFile, number int, index map[*model.Scenario]i
 		}
 	}
 	return 0, false
+}
+
+// resolveScenarioRef resolves a ScenarioRef to a node index. A bare reference
+// (Op == "") resolves within f, the file declaring the precondition, exactly
+// as scenario numbers always have. A qualified reference (e.g. from
+// "`DELETE /notes/{id}` Scenario 1") resolves by matching method + path
+// template across all provided files, then the scenario number within that
+// operation, so a single Required By cell can name consumers/owners declared
+// in other scenario files. Path templates are compared with their "{...}"
+// segments normalized (see normalizePathTemplate), since the documented path
+// (e.g. "/notes/{id}") typically uses a generic placeholder name while the
+// scenario's actual endpoint uses the runtime variable name (e.g.
+// "/notes/{CREATED_NOTE_ID_1}").
+func resolveScenarioRef(ref model.ScenarioRef, f *model.ScenarioFile, nodes []Node, index map[*model.Scenario]int) (int, bool) {
+	if ref.Op == "" {
+		return findScenario(f, ref.Number, index)
+	}
+	method, path := splitOp(ref.Op)
+	wantPath := normalizePathTemplate(path)
+	for i, n := range nodes {
+		if !strings.EqualFold(n.Scenario.Method, method) {
+			continue
+		}
+		if normalizePathTemplate(n.Scenario.PathAndQuery) != wantPath {
+			continue
+		}
+		if n.Scenario.Number == ref.Number {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// scenarioRefLabel formats a ScenarioRef for diagnostics, including its
+// operation qualifier when present.
+func scenarioRefLabel(ref model.ScenarioRef) string {
+	if ref.Op == "" {
+		return fmt.Sprintf("Scenario %d", ref.Number)
+	}
+	return fmt.Sprintf("%s Scenario %d", ref.Op, ref.Number)
 }
 
 // topoLevels runs Kahn's algorithm layer by layer. It returns the ordered levels
@@ -239,6 +422,20 @@ func basePath(p string) string {
 		p = strings.TrimRight(p, "/")
 	}
 	return p
+}
+
+// normalizePathTemplate reduces every "{...}" path segment to a common
+// placeholder so two path templates that differ only in variable naming
+// (e.g. the documented "/notes/{id}" vs. a scenario's actual runtime
+// template "/notes/{CREATED_NOTE_ID_1}") compare as equivalent.
+func normalizePathTemplate(p string) string {
+	segments := strings.Split(basePath(p), "/")
+	for i, seg := range segments {
+		if strings.HasPrefix(seg, "{") && strings.HasSuffix(seg, "}") {
+			segments[i] = "{}"
+		}
+	}
+	return strings.Join(segments, "/")
 }
 
 func producerScenarioNumber(raw string) int {

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/cat-digital-platform/P-Aex-Integration-Tests/tools/api-test-runner/contracts/token-provider-config.schema.json",
+  "title": "API Test Runner Token Provider Config",
+  "type": "object",
+  "required": ["tokenProviderUrl", "tokenProviderAuth"],
+  "additionalProperties": false,
+  "properties": {
+    "tokenProviderUrl": {
+      "type": "string",
+      "format": "uri",
+      "description": "Endpoint used to resolve USERTYPE placeholders."
+    },
+    "tokenProviderAuth": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["None", "OAuth2.0"],
+          "description": "Outbound token-provider authentication strategy."
+        },
+        "authUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "MS Entra OAuth2 token endpoint used when type is OAuth2.0."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "OAuth2.0"
+              }
+            }
+          },
+          "then": {
+            "required": ["authUrl"]
+          }
+        }
+      ]
+    },
+    "timeoutMs": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Provider request timeout in milliseconds. Defaults to 60000 when omitted or set to 0."
+    },
+    "defaultAuthTargetId": {
+      "type": "string",
+      "description": "Compatibility field forwarded for provider-specific behavior."
+    }
+  },
+  "examples": [
+    {
+      "tokenProviderUrl": "https://token-provider.example.com/v1/tokens",
+      "tokenProviderAuth": {
+        "type": "OAuth2.0",
+        "authUrl": "https://login.microsoftonline.com/tenant/oauth2/v2.0/token"
+      },
+      "timeoutMs": 10000
+    },
+    {
+      "tokenProviderUrl": "http://localhost:8090/token",
+      "tokenProviderAuth": {
+        "type": "None"
+      }
+    }
+  ]
+}

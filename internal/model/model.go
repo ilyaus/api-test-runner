@@ -59,7 +59,12 @@ type Scenario struct {
 	Headers      map[string]string
 	Expected     ExpectedResult
 	Produces     []ProducedValue
-	Consumes     []string
+	// Consumes lists the precondition variable names referenced by {VARIABLE}
+	// tokens anywhere in this scenario: the endpoint path/query, the request
+	// payload, and the expected response body. This drives dependency edges in
+	// the execution plan independent of what the Runtime Preconditions table's
+	// Required By column happens to list (FR-017, FR-018).
+	Consumes []string
 }
 
 // ExpectedResult captures the expected response assertions for a scenario.
@@ -74,10 +79,30 @@ type ExpectedResult struct {
 // Precondition is a declared cross-scenario dependency parsed from the optional
 // runtime-preconditions table.
 type Precondition struct {
-	Variable   string
-	Source     PreconditionSource
-	RequiredBy []int
-	Behavior   RunnerBehavior
+	Variable string
+	Source   PreconditionSource
+	// RequiredBy lists the scenarios the Required By cell names as consumers.
+	// It is a supplement to (not a substitute for) the runner's inference of
+	// consumption from actual {VARIABLE} references (Scenario.Consumes).
+	RequiredBy []ScenarioRef
+	// CleanupOwners is the subset of RequiredBy references annotated
+	// "(cleanup owner)" within their own ";"-separated Required By segment. A
+	// cleanup-owner scenario is ordered after every other consumer of
+	// Variable (in any file), so destructive cleanup never races an
+	// in-progress consumer.
+	CleanupOwners []ScenarioRef
+	Behavior      RunnerBehavior
+}
+
+// ScenarioRef identifies a scenario named in a Required By cell. Op is an
+// optional "METHOD /path" qualifier (e.g. from "`DELETE /notes/{id}` Scenario
+// 1") used to resolve a reference to a scenario in a different file than the
+// one declaring the precondition. Op is empty for a bare "Scenario N" (or
+// "Scenarios N, M") reference, which resolves within the declaring file, as
+// it always has.
+type ScenarioRef struct {
+	Op     string
+	Number int
 }
 
 // PreconditionSource describes where a precondition value comes from.

@@ -41,7 +41,14 @@ func Parse(path string, src []byte) (model.ScenarioFile, error) {
 
 	flush := func() {
 		if cur != nil {
-			cur.Consumes = consumedVars(cur.PathAndQuery)
+			var payload, body string
+			if cur.Payload != nil {
+				payload = string(*cur.Payload)
+			}
+			if cur.Expected.Body != nil {
+				body = string(*cur.Expected.Body)
+			}
+			cur.Consumes = consumedVars(cur.PathAndQuery, payload, body)
 			file.Scenarios = append(file.Scenarios, *cur)
 			cur = nil
 		}
@@ -194,10 +201,11 @@ func parsePreconditions(table ast.Node, src []byte) []model.Precondition {
 			continue
 		}
 		out = append(out, model.Precondition{
-			Variable:   strings.Trim(cells[0], "` "),
-			Source:     parseSource(cells[1]),
-			RequiredBy: parseRequiredBy(cells[2]),
-			Behavior:   parseBehavior(cells[3]),
+			Variable:      strings.Trim(cells[0], "` "),
+			Source:        parseSource(cells[1]),
+			RequiredBy:    parseRequiredBy(cells[2]),
+			CleanupOwners: parseCleanupOwners(cells[2]),
+			Behavior:      parseBehavior(cells[3]),
 		})
 	}
 	return out
@@ -229,14 +237,66 @@ func parseSource(s string) model.PreconditionSource {
 	return src
 }
 
-func parseRequiredBy(s string) []int {
-	var nums []int
-	for _, m := range regexp.MustCompile(`\d+`).FindAllString(s, -1) {
-		if n, err := strconv.Atoi(m); err == nil {
-			nums = append(nums, n)
+// scenarioSegmentRe matches an optional "METHOD /path" qualifier followed by
+// "Scenario N" or "Scenarios N, M, ...", e.g. "DELETE /notes/{id} Scenario 1"
+// or bare "Scenarios 1, 3". Table cell text is extracted from the parsed
+// Markdown AST (see inlineText), which strips inline-code backtick markup, so
+// this matches the qualifier as plain "METHOD /path" text, not literal
+// backticks.
+var scenarioSegmentRe = regexp.MustCompile(`(?:([A-Z]+)\s+(/\S+)\s+)?Scenarios?\s+([0-9,\s]+)`)
+
+// parseScenarioRefs splits a Required By cell into ";"-separated segments and
+// extracts the scenario numbers referenced by each, along with an optional
+// cross-file "METHOD /path" operation qualifier. A bare "Scenario N" (no
+// qualifier) resolves within the same file as the precondition declaration;
+// a qualified reference (e.g. "`DELETE /notes/{id}` Scenario 1") resolves
+// against that operation in any provided file, supporting a single
+// documentation-style Required By cell that names consumers/owners living in
+// other scenario files.
+func parseScenarioRefs(s string) []model.ScenarioRef {
+	var refs []model.ScenarioRef
+	for _, part := range strings.Split(s, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		m := scenarioSegmentRe.FindStringSubmatch(part)
+		if m == nil {
+			continue
+		}
+		var op string
+		if m[1] != "" {
+			op = m[1] + " " + strings.TrimSpace(m[2])
+		}
+		for _, numStr := range regexp.MustCompile(`\d+`).FindAllString(m[3], -1) {
+			if n, err := strconv.Atoi(numStr); err == nil {
+				refs = append(refs, model.ScenarioRef{Op: op, Number: n})
+			}
 		}
 	}
-	return nums
+	return refs
+}
+
+func parseRequiredBy(s string) []model.ScenarioRef {
+	return parseScenarioRefs(s)
+}
+
+// parseCleanupOwners returns the scenario refs from the ";"-separated
+// segments of a Required By cell that are annotated "(cleanup owner)"
+// (case-insensitive). The annotation is scoped to the specific segment it
+// appears in, so a cell can mix ordinary consumers with a single
+// cleanup-owner segment, e.g. "`PUT /notes/{id}` Scenario 1; `DELETE
+// /notes/{id}` Scenario 1 (cleanup owner)".
+func parseCleanupOwners(s string) []model.ScenarioRef {
+	var refs []model.ScenarioRef
+	for _, part := range strings.Split(s, ";") {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" || !strings.Contains(strings.ToLower(trimmed), "cleanup owner") {
+			continue
+		}
+		refs = append(refs, parseScenarioRefs(trimmed)...)
+	}
+	return refs
 }
 
 func parseBehavior(s string) model.RunnerBehavior {
@@ -253,14 +313,18 @@ func parseBehavior(s string) model.RunnerBehavior {
 	}
 }
 
-func consumedVars(pathAndQuery string) []string {
+// consumedVars returns the distinct {VARIABLE} token names referenced across
+// all provided sources (endpoint, payload, expected body), in first-seen order.
+func consumedVars(parts ...string) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, m := range variableTokenRe.FindAllStringSubmatch(pathAndQuery, -1) {
-		name := strings.TrimSpace(m[1])
-		if name != "" && !seen[name] {
-			seen[name] = true
-			out = append(out, name)
+	for _, part := range parts {
+		for _, m := range variableTokenRe.FindAllStringSubmatch(part, -1) {
+			name := strings.TrimSpace(m[1])
+			if name != "" && !seen[name] {
+				seen[name] = true
+				out = append(out, name)
+			}
 		}
 	}
 	return out

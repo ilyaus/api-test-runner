@@ -123,3 +123,163 @@ func TestEmitReportDirectoryCreationFailure(t *testing.T) {
 		t.Fatalf("unexpected report paths for write error: %+v", out)
 	}
 }
+
+func TestRunRejectsInvalidTokenProviderConfigFile(t *testing.T) {
+	workdir := t.TempDir()
+	scenariosDir := filepath.Join(workdir, "scenarios")
+	if err := os.MkdirAll(scenariosDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	scenario := `# GET /x - Test Scenarios
+
+Base URL: ` + "`http://documentary`" + `
+
+---
+
+## Scenario 1: smoke
+
+**Purpose:** smoke.
+
+**Endpoint:** ` + "`GET /x`" + `
+
+**Payload:** N/A
+
+**Headers:**
+
+` + "```json" + `
+{ "Authorization": "******" }
+` + "```" + `
+
+**Expected Result:**
+
+- **Status Code:** 200 OK
+- **Response Body:** Empty (no content schema defined)
+`
+	if err := os.WriteFile(filepath.Join(scenariosDir, "GET-x.md"), []byte(scenario), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tokenProviderPath := filepath.Join(workdir, "token-provider.json")
+	if err := os.WriteFile(tokenProviderPath, []byte(`{`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exit := run([]string{
+		"--scenarios", scenariosDir,
+		"--base-url", "http://localhost:8080",
+		"--token-provider-config", tokenProviderPath,
+	}, &stdout, &stderr)
+	if exit != 2 {
+		t.Fatalf("exit = %d, stderr = %s, stdout = %s", exit, stderr.String(), stdout.String())
+	}
+
+	var rep report.RunReport
+	if err := json.Unmarshal(stdout.Bytes(), &rep); err != nil {
+		t.Fatalf("stdout is not JSON: %v", err)
+	}
+	if len(rep.GlobalErrors) != 1 {
+		t.Fatalf("global errors = %+v", rep.GlobalErrors)
+	}
+	if !strings.Contains(rep.GlobalErrors[0].Detail, "cannot load token provider config") {
+		t.Fatalf("global error detail = %q", rep.GlobalErrors[0].Detail)
+	}
+}
+
+func TestRunRequiresExactlyOneAuthenticationConfig(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{
+			name: "neither",
+			args: []string{"--scenarios", "scenarios", "--base-url", "http://localhost:8080"},
+		},
+		{
+			name: "both",
+			args: []string{
+				"--scenarios", "scenarios",
+				"--base-url", "http://localhost:8080",
+				"--auth-config", "auth.json",
+				"--token-provider-config", "token-provider.json",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			var stderr bytes.Buffer
+			if exit := run(tc.args, &stdout, &stderr); exit != 2 {
+				t.Fatalf("exit = %d, stderr = %s, stdout = %s", exit, stderr.String(), stdout.String())
+			}
+			var rep report.RunReport
+			if err := json.Unmarshal(stdout.Bytes(), &rep); err != nil {
+				t.Fatalf("stdout is not JSON: %v", err)
+			}
+			if len(rep.GlobalErrors) != 1 ||
+				!strings.Contains(rep.GlobalErrors[0].Detail, "exactly one") {
+				t.Fatalf("global errors = %+v", rep.GlobalErrors)
+			}
+		})
+	}
+}
+
+func TestRunDryRunDoesNotRequireOrLoadRuntimeConfiguration(t *testing.T) {
+	workdir := t.TempDir()
+	scenariosDir := filepath.Join(workdir, "scenarios")
+	if err := os.MkdirAll(scenariosDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	scenario := `# GET /x - Test Scenarios
+
+Base URL: ` + "`http://documentary`" + `
+
+---
+
+## Scenario 1: validate only
+
+**Purpose:** Validate the scenario without runtime configuration.
+
+**Endpoint:** ` + "`GET /x`" + `
+
+**Payload:** N/A
+
+**Headers:**
+
+` + "```json" + `
+{ "Authorization": "<missing_token>" }
+` + "```" + `
+
+**Expected Result:**
+
+- **Status Code:** 200 OK
+- **Response Body:** Empty (no content schema defined)
+`
+	if err := os.WriteFile(filepath.Join(scenariosDir, "GET-x.md"), []byte(scenario), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exit := run([]string{
+		"--scenarios", scenariosDir,
+		"--auth-config", filepath.Join(workdir, "missing-auth.json"),
+		"--token-provider-config", filepath.Join(workdir, "missing-token-provider.json"),
+		"--dry-run",
+	}, &stdout, &stderr)
+	if exit != 0 {
+		t.Fatalf("exit = %d, stderr = %s, stdout = %s", exit, stderr.String(), stdout.String())
+	}
+
+	var rep report.RunReport
+	if err := json.Unmarshal(stdout.Bytes(), &rep); err != nil {
+		t.Fatalf("stdout is not JSON: %v", err)
+	}
+	if !rep.DryRun || rep.Outcome != report.OutcomeSuccess || rep.Summary.Total != 1 {
+		t.Fatalf("unexpected report: %+v", rep)
+	}
+}

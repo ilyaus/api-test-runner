@@ -50,7 +50,8 @@
             "properties": {
               "method": { "type": "string" },
               "url": { "type": "string", "description": "Fully resolved URL (base URL + interpolated path)." },
-              "headers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Sent request headers with full values (v1 does not redact; auth tokens and entitlement values are supplied via runtime config/env, not from scenario files)." }
+              "headers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Sent request headers with full values (v1 does not redact; auth tokens and entitlement values are supplied via runtime config/env, not from scenario files)." },
+              "body": { "description": "Sent request body summary (object, array, string, or null) after {VARIABLE} interpolation; omitted when the scenario has no payload." }
             }
           },
           "expected": { "$ref": "#/$defs/responseEcho" },
@@ -70,7 +71,8 @@
               }
             }
           },
-          "transportError": { "type": "string", "description": "Captured network/timeout error, if any." }
+          "transportError": { "type": "string", "description": "Captured network/timeout error, if any." },
+          "tokenError": { "type": "string", "description": "Captured token-provider resolution error, if any." }
         }
       }
     },
@@ -140,7 +142,7 @@
           "scenario": 1,
           "title": "Happy path — create a top-level note",
           "status": "passed",
-          "request": { "method": "POST", "url": "https://api.example.com/notes", "headers": { "Authorization": "Bearer eyJhbGciOi..." } },
+          "request": { "method": "POST", "url": "https://api.example.com/notes", "headers": { "Authorization": "Bearer eyJhbGciOi..." }, "body": { "title": "Sample note" } },
           "expected": { "statusCode": 201 },
           "actual": { "statusCode": 201 },
           "diffs": []

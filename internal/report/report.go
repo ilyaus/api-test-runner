@@ -65,6 +65,7 @@ type ScenarioResult struct {
 	Actual         *ResponseEcho   `json:"actual,omitempty"`
 	Diffs          []AssertionDiff `json:"diffs,omitempty"`
 	TransportError string          `json:"transportError,omitempty"`
+	TokenError     string          `json:"tokenError,omitempty"`
 }
 
 // RequestEcho echoes the request as sent (full header values; v1 does not redact).
@@ -72,6 +73,7 @@ type RequestEcho struct {
 	Method  string            `json:"method,omitempty"`
 	URL     string            `json:"url,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
+	Body    interface{}       `json:"body,omitempty"`
 }
 
 // ResponseEcho summarizes a response (expected or actual).
