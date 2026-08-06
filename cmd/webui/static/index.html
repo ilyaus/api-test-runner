@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>API Test Runner — experimental UI</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<h1>API Test Runner <span class="spike">experimental spike</span></h1>
+<form id="run-form">
+  <label>Scenarios path <input name="scenarios" value="docs/samples" required></label>
+  <label>Base URL <input name="baseUrl" value="https://api.example.com" required></label>
+  <label>Auth config path <input name="authConfigPath" placeholder="path/to/auth.json"></label>
+  <label>Inline auth JSON <textarea name="authInline" rows="3" placeholder='{"TOKEN":"abc"}'></textarea></label>
+  <label>Max parallelism <input name="maxParallelism" type="number" value="8" min="1"></label>
+  <label>Timeout <input name="timeout" value="30s"></label>
+  <label class="check"><input name="dryRun" type="checkbox" checked> Dry run</label>
+  <button type="submit">Run</button>
+</form>
+<div id="status"></div>
+<div id="report"></div>
+<script src="app.js"></script>
+</body>
+</html>

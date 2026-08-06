@@ -168,11 +168,24 @@ unexpected internal faults only.
 
 Deploy `bin/bootstrap` on a `provided.al2`/`al2023` custom runtime.
 
+## Experimental web UI (spike)
+
+`cmd/webui` serves a small embedded single-page form plus `POST /api/run`, a thin
+adapter over `engine.Run`. It is an **exploratory spike**, not a production feature:
+no auth, local-filesystem access, localhost only.
+
+```sh
+make build && ./bin/webui --addr :8080
+```
+
+See [`docs/webui.md`](docs/webui.md).
+
 ## Project layout
 
 ```text
 cmd/runner      CLI entry point (thin adapter over engine.Run)
 cmd/lambda      AWS Lambda entry point
+cmd/webui       Experimental web UI (spike; thin adapter over engine.Run)
 internal/parser     Markdown → model compilation + strict validation
 internal/model      Core domain types (no net/http)
 internal/planner    Producer→consumer DAG, cycle detection, topological levels

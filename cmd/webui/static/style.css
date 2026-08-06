@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; }
+body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 60rem; padding: 0 1rem; }
+h1 { font-size: 1.4rem; }
+.spike { font-size: .7rem; background: #b45309; color: #fff; padding: .1rem .4rem; border-radius: .3rem; vertical-align: middle; }
+form { display: grid; gap: .6rem; margin-bottom: 1.5rem; }
+label { display: grid; gap: .2rem; font-size: .85rem; }
+label.check { grid-auto-flow: column; justify-content: start; align-items: center; gap: .4rem; }
+input, textarea { padding: .35rem; font: inherit; }
+button { justify-self: start; padding: .4rem 1rem; font: inherit; }
+table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-size: .85rem; }
+th, td { border: 1px solid #8884; padding: .3rem .5rem; text-align: left; vertical-align: top; }
+.passed { color: #15803d; font-weight: 600; }
+.failed { color: #b91c1c; font-weight: 600; }
+.skipped { color: #a16207; font-weight: 600; }
+.outcome { font-size: 1.1rem; font-weight: 700; }
+pre { white-space: pre-wrap; margin: .2rem 0; }
