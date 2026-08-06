@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/cat-digital-platform/P-Aex-Integration-Tests/tools/api-test-runner/contracts/cli-output.schema.json",
+  "title": "API Test Runner CLI Stdout Report",
+  "description": "CLI stdout uses the same structured RunReport shape defined by the 001 feature report schema.",
+  "allOf": [
+    {
+      "$ref": "../../001-api-test-runner/contracts/report.schema.json"
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+schema_version: "1.0"
+
+extension:
+  id: "sdd-qa"
+  name: "Spec-Driven Testing"
+  version: "0.0.1"
+  description: "Service validation"
+  author: "ushomi"
+  repository: ""
+  license: "MIT"
+  homepage: ""
+
+requires:
+  speckit_version: ">=0.1.0"
+
+provides:
+  commands:
+    - name: "speckit.sdd-qa.run"
+      file: "commands/run.md"
+      description: "Starts test agents (mode-aware: TEST_TARGET=api|cli)"
+    - name: "speckit.sdd-qa.generate-api-tests"
+      file: "commands/generate-api-tests.md"
+      description: "Generates test scenarios from API spec"
+    - name: "speckit.sdd-qa.run-api-tests"
+      file: "commands/run-api-tests.md"
+      description: "Generates test script, API tests and creates report"
+    - name: "speckit.sdd-qa.analyze-spec"
+      file: "commands/analyze-spec.md"
+      description: "Analyzes spec.md and OpenAPI contract to detect mismatches and generate spec-driven test scenario outlines"
+    - name: "speckit.sdd-qa.analyze-test-results"
+      file: "commands/analyze-test-results.md"
+      description: "Analyzes run-api-tests reports, classifies failures into categories, and writes concise one-page summary reports"
+    - name: "speckit.sdd-qa.refine-api-tests"
+      file: "commands/refine-api-tests.md"
+      description: "Executes the generated API runner, repairs only test-harness defects, and re-runs leaving genuine spec-vs-service drift intact"
+    - name: "speckit.sdd-qa.generate-cli-tests"
+      file: "commands/generate-cli-tests.md"
+      description: "Generates per-command and user-journey test scenarios from a CLI contract (contracts/cli.md), spec.md, and optional journey docs"
+    - name: "speckit.sdd-qa.run-cli-tests"
+      file: "commands/run-cli-tests.md"
+      description: "Generates a bash runner that invokes the CLI under test, validates exit code/stdout/stderr/output files, and creates reports"
+    - name: "speckit.sdd-qa.analyze-cli-spec"
+      file: "commands/analyze-cli-spec.md"
+      description: "Analyzes spec.md and the CLI contract to detect mismatches and generate spec-driven CLI and non-CLI test scenario outlines"
+    - name: "speckit.sdd-qa.analyze-cli-test-results"
+      file: "commands/analyze-cli-test-results.md"
+      description: "Analyzes run-cli-tests reports, classifies failures into CLI categories, and writes concise one-page summary reports"
+    - name: "speckit.sdd-qa.refine-cli-tests"
+      file: "commands/refine-cli-tests.md"
+      description: "Executes the generated CLI runner, repairs only test-harness defects, and re-runs leaving genuine CLI-vs-contract drift intact"
+
+templates:
+    - source: "templates/api-scenario-template.md"
+      target: "templates/api-scenario-template.md"
+    - source: "templates/cli-scenario-template.md"
+      target: "templates/cli-scenario-template.md"
+
+
+tags:
+  - "testing"

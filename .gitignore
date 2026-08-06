@@ -6,7 +6,15 @@ bootstrap.zip
 # Test output
 coverage.out
 coverage.html
+*.test
+*.out
 /tmp/
+reports/
+
+# OS/editor temp files
+.DS_Store
+Thumbs.db
+*.tmp
 
 # Runtime secrets — NEVER commit
 config.json          # real tokens live here locally

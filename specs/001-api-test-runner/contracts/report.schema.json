@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ilyaus/api-test-runner/contracts/report.schema.json",
+  "title": "API Test Runner Run Report",
+  "description": "Single structured JSON report emitted by the runner to stdout and, when report artifacts are produced, persisted as the detailed JSON file. Process exit code mirrors run/report success semantics.",
+  "type": "object",
+  "required": ["outcome", "summary", "results"],
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": ["success", "failure"],
+      "description": "'success' only if every executed scenario passed and no global errors occurred (FR-023)."
+    },
+    "dryRun": {
+      "type": "boolean",
+      "description": "True when the run stopped after parsing and execution-planning validation without sending HTTP requests."
+    },
+    "baseUrl": {
+      "type": "string",
+      "description": "Target base URL used for all requests (FR-003)."
+    },
+    "summary": {
+      "type": "object",
+      "required": ["total", "passed", "failed", "skipped"],
+      "additionalProperties": false,
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "passed": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "results": {
+      "type": "array",
+      "description": "One entry per scenario (FR-022).",
+      "items": {
+        "type": "object",
+        "required": ["file", "scenario", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string" },
+          "scenario": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string" },
+          "status": { "type": "string", "enum": ["passed", "failed", "skipped"] },
+          "skipReason": { "type": "string", "description": "Present when status is 'skipped' (e.g., unavailable precondition)." },
+          "request": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "method": { "type": "string" },
+              "url": { "type": "string", "description": "Fully resolved URL (base URL + interpolated path)." },
+              "headers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Sent request headers with full values (v1 does not redact; auth tokens and entitlement values are supplied via runtime config/env, not from scenario files)." }
+            }
+          },
+          "expected": { "$ref": "#/$defs/responseEcho" },
+          "actual": { "$ref": "#/$defs/responseEcho" },
+          "diffs": {
+            "type": "array",
+            "description": "One per assertion mismatch (SC-002).",
+            "items": {
+              "type": "object",
+              "required": ["kind", "expected", "actual"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": { "type": "string", "enum": ["status", "header", "body"] },
+                "path": { "type": "string", "description": "JSON path or header name." },
+                "expected": { "type": "string" },
+                "actual": { "type": "string" }
+              }
+            }
+          },
+          "transportError": { "type": "string", "description": "Captured network/timeout error, if any." }
+        }
+      }
+    },
+    "globalErrors": {
+      "type": "array",
+      "description": "Run-aborting errors: invalid input, parse failure, unresolved/circular precondition (FR-005/008/019/020).",
+      "items": {
+        "type": "object",
+        "required": ["kind", "detail"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "type": "string", "enum": ["input", "parse", "precondition", "cycle"] },
+          "file": { "type": "string" },
+          "detail": { "type": "string" }
+        }
+      }
+    },
+    "reportDirectory": {
+      "type": "string",
+      "description": "Present when CLI report artifacts were successfully created."
+    },
+    "summaryCsvPath": {
+      "type": "string",
+      "description": "Present when the CSV summary report was successfully created."
+    },
+    "detailedJsonPath": {
+      "type": "string",
+      "description": "Present when the detailed JSON report was successfully created."
+    },
+    "reportError": {
+      "type": "object",
+      "description": "Present when report persistence failed after scenario execution.",
+      "required": ["operation", "path", "detail"],
+      "additionalProperties": false,
+      "properties": {
+        "operation": {
+          "type": "string",
+          "enum": ["create_directory", "write_csv", "write_json"]
+        },
+        "path": { "type": "string" },
+        "detail": { "type": "string" }
+      }
+    }
+  },
+  "$defs": {
+    "responseEcho": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "statusCode": { "type": "integer" },
+        "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+        "body": { "description": "Body summary (object, array, string, or null)." }
+      }
+    }
+  },
+  "examples": [
+    {
+      "outcome": "failure",
+      "baseUrl": "https://api.example.com",
+      "summary": { "total": 3, "passed": 2, "failed": 1, "skipped": 0 },
+      "reportDirectory": "reports/20260628-101500",
+      "summaryCsvPath": "reports/20260628-101500/20260628-101500_summary.csv",
+      "detailedJsonPath": "reports/20260628-101500/20260628-101500_run.json",
+      "results": [
+        {
+          "file": "docs/samples/POST-notes.md",
+          "scenario": 1,
+          "title": "Happy path — create a top-level note",
+          "status": "passed",
+          "request": { "method": "POST", "url": "https://api.example.com/notes", "headers": { "Authorization": "Bearer eyJhbGciOi..." } },
+          "expected": { "statusCode": 201 },
+          "actual": { "statusCode": 201 },
+          "diffs": []
+        },
+        {
+          "file": "docs/samples/GET-notes-noteId.md",
+          "scenario": 1,
+          "title": "Happy path — retrieve an existing note",
+          "status": "failed",
+          "expected": { "statusCode": 200 },
+          "actual": { "statusCode": 404 },
+          "diffs": [ { "kind": "status", "path": "", "expected": "200", "actual": "404" } ]
+        }
+      ],
+      "globalErrors": []
+    },
+    {
+      "outcome": "success",
+      "dryRun": true,
+      "baseUrl": "https://api.example.com",
+      "summary": { "total": 2, "passed": 2, "failed": 0, "skipped": 0 },
+      "results": [
+        {
+          "file": "docs/samples/POST-notes.md",
+          "scenario": 1,
+          "title": "Happy path - create a top-level note",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "outcome": "failure",
+      "baseUrl": "https://api.example.com",
+      "summary": { "total": 2, "passed": 2, "failed": 0, "skipped": 0 },
+      "results": [],
+      "reportError": {
+        "operation": "write_csv",
+        "path": "reports/20260628-101500/20260628-101500_summary.csv",
+        "detail": "permission denied"
+      }
+    }
+  ]
+}
