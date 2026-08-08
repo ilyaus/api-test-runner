@@ -27,6 +27,13 @@ From the repository root:
 
 The page renders the outcome, summary counts, per-scenario results, and any global errors.
 
+## Differences from the CLI
+
+Unlike `cmd/runner`, the handler never calls `report.WriteArtifacts`: a non-dry run issues
+live HTTP requests but writes no `reports/` artifacts, so the report exists only in the
+HTTP response. This is deliberate — a long-lived server should not write to the filesystem
+on every request — but it means the UI leaves no on-disk audit trail.
+
 ## API
 
 `POST /api/run` accepts JSON and returns a `report.RunReport`:
