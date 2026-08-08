@@ -6,12 +6,14 @@ package engine
 
 import (
 	"context"
+	"crypto/tls"
 	"net/http"
 	"time"
 
 	"github.com/ilyaus/api-test-runner/internal/auth"
 	"github.com/ilyaus/api-test-runner/internal/model"
 	"github.com/ilyaus/api-test-runner/internal/report"
+	"github.com/ilyaus/api-test-runner/internal/tokenprovider"
 )
 
 // FileInput is an in-memory scenario file (path + raw Markdown content). When
@@ -24,13 +26,23 @@ type FileInput struct {
 
 // RunInput is the complete, validated input to Run.
 type RunInput struct {
-	ScenariosPath  string
-	Inputs         []FileInput
-	BaseURL        string
-	Auth           auth.AuthConfig
-	MaxParallelism int
-	Timeout        time.Duration
-	DryRun         bool
+	ScenariosPath   string
+	Inputs          []FileInput
+	BaseURL         string
+	Auth            auth.AuthConfig
+	TokenProvider   tokenprovider.Config
+	MaxParallelism  int
+	Timeout         time.Duration
+	DryRun          bool
+	UseEntitlements bool
+	// UseTestHeader adds X-Cat-Development: True to every API request.
+	UseTestHeader bool
+	// UseSessionId requests a session ID from the token provider and forwards it
+	// in the x-cat-session-id header. Requires TokenProvider to be configured.
+	UseSessionId bool
+	// Domain is sent to the token provider when UseEntitlements is set.
+	// Required when UseEntitlements is true.
+	Domain string
 }
 
 const maxAllowedParallelism = 1000
@@ -44,6 +56,9 @@ func (in RunInput) normalized() RunInput {
 	}
 	if in.Timeout <= 0 {
 		in.Timeout = 30 * time.Second
+	}
+	if !in.TokenProvider.IsZero() {
+		in.TokenProvider = in.TokenProvider.WithDefaults()
 	}
 	return in
 }
@@ -69,10 +84,18 @@ func Run(ctx context.Context, in RunInput) (report.RunReport, error) {
 		return rep, nil
 	}
 
-	if gerrs := validateAuthPlaceholders(files, in.Auth); len(gerrs) > 0 {
-		rep.GlobalErrors = gerrs
-		rep.Finalize()
-		return rep, nil
+	if !in.DryRun {
+		if gerrs := validateUserTypePlaceholders(files, in.Auth, in.TokenProvider); len(gerrs) > 0 {
+			rep.GlobalErrors = gerrs
+			rep.Finalize()
+			return rep, nil
+		}
+
+		if gerrs := validateAuthPlaceholders(files, in.Auth); len(gerrs) > 0 {
+			rep.GlobalErrors = gerrs
+			rep.Finalize()
+			return rep, nil
+		}
 	}
 
 	if gerrs := validateRequestSubstitutionPlaceholders(files); len(gerrs) > 0 {
@@ -95,7 +118,10 @@ func Run(ctx context.Context, in RunInput) (report.RunReport, error) {
 		return rep, nil
 	}
 
-	client := &http.Client{Timeout: in.Timeout}
+	client := &http.Client{
+		Timeout:   in.Timeout,
+		Transport: insecureSkipVerifyTransport(),
+	}
 	exec := newExecutor(in, client)
 	rep.Results = exec.run(ctx, plan)
 
@@ -125,4 +151,16 @@ func dryRunResults(plan execPlan) []report.ScenarioResult {
 type scenarioRef struct {
 	file     *model.ScenarioFile
 	scenario *model.Scenario
+}
+
+func insecureSkipVerifyTransport() *http.Transport {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // test runner explicitly permits internal cert mismatch
+		}
+	}
+	transport := base.Clone()
+	transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // test runner explicitly permits internal cert mismatch
+	return transport
 }

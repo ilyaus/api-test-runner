@@ -1,0 +1,9 @@
+{
+  "tokenProviderUrl": "https://{authProviderUrl}",
+  "tokenProviderAuth": {
+    "type": "OAuth2.0",
+    "authUrl": "https://login.microsoftonline.com/{tenantId}/oauth2/v2.0/token"
+  },
+  "defaultAuthTargetId": "test",
+  "timeoutMs": 10000
+}

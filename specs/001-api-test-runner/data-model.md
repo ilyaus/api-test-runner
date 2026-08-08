@@ -73,7 +73,7 @@ An individual test case.
 | `Headers` | map[string]string | From the headers JSON block (values may contain `<PLACEHOLDER>` tokens). |
 | `Expected` | ExpectedResult | Expected assertions. |
 | `Produces` | []ProducedValue | Runtime values this scenario emits (derived from preconditions whose `Source` is this scenario). |
-| `Consumes` | []string | Precondition variable names referenced by this scenario. |
+| `Consumes` | []string | Precondition variable names referenced by this scenario's endpoint, payload, or expected response body (deduped, first-seen order). Used by the planner to infer producer→consumer edges even when a scenario is omitted from `RequiredBy`. |
 
 **Validation**: Required bold labels present (`**Purpose:**`, `**Endpoint:**`, `**Payload:**`, `**Headers:**`, `**Expected Result:**`); headers is a JSON object; payload is either `N/A` or a fenced `json` block.
 
@@ -85,7 +85,7 @@ Expected response assertions for a scenario.
 | `StatusCode` | int | Required (e.g., 201). |
 | `ReasonPhrase` | string | Informational. |
 | `Headers` | map[string]string | Optional expected response headers (values may be token placeholders). |
-| `Body` | *json.RawMessage | Optional expected body (semantic match), or nil for `Empty (no content schema defined)`. |
+| `Body` | *json.RawMessage | Optional expected body (semantic match), or nil for `Empty (no content schema defined)`. May contain `{VARIABLE}` runtime precondition tokens, which the engine resolves to the captured value before assertion and reporting (not just literal comparison). |
 | `BodyIsEmpty` | bool | True when the expected body is explicitly empty. |
 
 ### Precondition
@@ -95,8 +95,17 @@ A declared cross-scenario dependency parsed from the runtime-preconditions table
 |---|---|---|
 | `Variable` | string | Runner-facing name (e.g., `CREATED_NOTE_ID_1`, `Current ETag`). |
 | `Source` | PreconditionSource | Producing operation + response field/header, or setup instruction. |
-| `RequiredBy` | []int | Scenario numbers (within the file) that consume it. |
+| `RequiredBy` | []ScenarioRef | Scenarios that consume it, parsed from ";"-separated `Required By` cell segments. This is a supplement to, not a substitute for, the runner's inference of consumption from actual `{VARIABLE}` references in a scenario's endpoint, payload, or expected body (see `Scenario.Consumes`); a scenario need not appear here to be correctly ordered after its producer. |
 | `Behavior` | RunnerBehavior | What to do when the value is unavailable. |
+| `CleanupOwners` | []ScenarioRef | The subset of `RequiredBy` segments marked `(cleanup owner)` (the marker is scoped to the specific ";"-separated segment it appears in, not the whole cell). These scenarios are ordered to run only after every other consumer of the variable has completed, preventing destructive cleanup (e.g., `DELETE`) from racing peer consumers (e.g., `PUT`). Each cleanup-owner scenario must exist and must itself consume the variable, or the runner fails with a precondition error. |
+
+#### ScenarioRef
+Identifies a scenario named in a `Required By` cell segment.
+
+| Field | Type | Notes |
+|---|---|---|
+| `Op` | string | Optional `"METHOD /path"` qualifier (e.g. `DELETE /notes/{id}`) used to resolve a reference to a scenario in a different file than the one declaring the precondition. Empty for a bare `Scenario N` / `Scenarios N, M` reference, which resolves within the declaring file. Path templates are compared with `{...}` segments normalized, so a documented path like `/notes/{id}` matches a scenario's actual runtime template such as `/notes/{CREATED_NOTE_ID_1}`. |
+| `Number` | int | The referenced scenario's `## Scenario N:` number. |
 
 #### PreconditionSource
 | Field | Type | Notes |
@@ -193,7 +202,7 @@ Top-level structured JSON output (see `contracts/report.schema.json`).
 | `Title` | string | Scenario title. |
 | `Status` | string | `passed` / `failed` / `skipped`. |
 | `SkipReason` | string | Present when skipped (e.g., unavailable precondition). |
-| `Request` | RequestEcho | Method, resolved URL, sent headers (full values; v1 does not redact). Omitted for dry-run validation results because no request is sent. |
+| `Request` | RequestEcho | Method, resolved URL, sent headers (full values; v1 does not redact), and sent body summary (after `{VARIABLE}` interpolation; omitted when the scenario has no payload). Omitted for dry-run validation results because no request is sent. |
 | `Expected` / `Actual` | ResponseEcho | Status/headers/body summaries. `Actual` is omitted for dry-run validation results. |
 | `Diffs` | []AssertionDiff | One per mismatch (FR-022, SC-002). |
 | `TransportError` | string | Captured network/timeout error, if any. |

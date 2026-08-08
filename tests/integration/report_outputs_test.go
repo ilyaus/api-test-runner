@@ -205,7 +205,10 @@ func setupRunnerFixture(t *testing.T) (string, string, string, string) {
 
 func runRunner(t *testing.T, runner, workdir, scenarios, baseURL, authPath string, extraArgs ...string) (string, string, int) {
 	t.Helper()
-	args := []string{"--scenarios", scenarios, "--base-url", baseURL, "--auth-config", authPath}
+	args := []string{"--scenarios", scenarios, "--base-url", baseURL}
+	if authPath != "" {
+		args = append(args, "--auth-config", authPath)
+	}
 	args = append(args, extraArgs...)
 	cmd := exec.Command(runner, args...)
 	cmd.Dir = workdir

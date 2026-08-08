@@ -45,20 +45,30 @@ Both binaries are built with `CGO_ENABLED=0`.
 
 ```text
 api-test-runner \
-  --scenarios <path>        # required: file or directory (recursively discovered)
-  --base-url <url>          # required: target REST API base URL (authoritative)
-  --auth-config <path>      # required: path to auth config JSON
-  [--dry-run]               # optional: validate parsing/planning only; send no HTTP requests
-  [--max-parallelism <n>]   # optional: concurrency bound (default 8, min 1)
-  [--timeout <duration>]    # optional: per-request timeout (default 30s, Go duration syntax)
+  --scenarios <path>                  # required: file or directory (recursively discovered)
+  --base-url <url>                    # required: target REST API base URL (authoritative)
+  (--auth-config <path> | --token-provider-config <path>)
+                                      # required for non-dry runs: choose exactly one
+  [--dry-run]                         # optional: validate parsing/planning only; send no HTTP requests
+  [--use-entitlements]                # optional: send entitlements in x-cat-entitlements header
+  [--use-test-header]                 # optional: send X-Cat-Development: True on every API request
+  [--domain <domain>]                 # required when --use-entitlements is used with token provider
+  [--use-session-id]                  # optional: request and include x-cat-session-id header; requires --token-provider-config
+  [--max-parallelism <n>]             # optional: concurrency bound (default 8, min 1)
+  [--timeout <duration>]              # optional: per-request timeout (default 30s, Go duration syntax)
 ```
 
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
 | `--scenarios` | yes | — | Scenario file or directory (recursively discovered). |
 | `--base-url` | yes | — | Authoritative target base URL. All requests go here regardless of any `Base URL` written inside a scenario file. |
-| `--auth-config` | yes | — | Path to the auth-config JSON (see [`contracts/auth-config.schema.json`](specs/001-api-test-runner/contracts/auth-config.schema.json)). |
+| `--auth-config` | one auth source | — | Path to the auth-config JSON. Mutually exclusive with `--token-provider-config`. |
+| `--token-provider-config` | one auth source | — | Path to token-provider JSON. Mutually exclusive with `--auth-config`. |
 | `--dry-run` | no | `false` | Parse and validate execution readiness only; send no HTTP requests. |
+| `--use-entitlements` | no | `false` | Send auth-config values in `x-cat-entitlements`; in token-provider mode, use returned entitlements when available and otherwise retain `Authorization`. |
+| `--use-test-header` | no | `false` | Add `X-Cat-Development: True` to every API request. |
+| `--domain` | conditional | — | Domain to send to token provider for entitlements context. Required when `--use-entitlements` is used with `--token-provider-config`. |
+| `--use-session-id` | no | `false` | Request a session ID from the token provider and include it in the `x-cat-session-id` header. Requires `--token-provider-config`; incompatible with `--auth-config`. |
 | `--max-parallelism` | no | `8` | Upper bound on concurrent independent scenarios. |
 | `--timeout` | no | `30s` | Per-request HTTP timeout (Go duration syntax). |
 
@@ -69,6 +79,49 @@ summary under `reports/<run-id>/`; the stdout JSON includes
 dry runs, and report-write failures create no report files. Diagnostics go to
 **stderr**.
 
+### HTTP Headers
+
+The runner automatically injects the following headers into all HTTP requests based on configuration:
+
+| Header | Source | Condition | Example |
+| --- | --- | --- | --- |
+| `Authorization` | Auth config or token provider | Always (unless `--use-entitlements` suppresses it) | Bearer token or value from `<NAME>` placeholder |
+| `x-cat-entitlements` | Token provider or auth config | When `--use-entitlements` is set | `notes:read notes:write` |
+| `X-Cat-Development` | CLI flag | When `--use-test-header` is set | `True` |
+| `x-cat-session-id` | Token provider response | When `--use-session-id` is set | UUID or session identifier from provider |
+| `x-cat-api-key` | Environment variable `X_CAT_API_KEY` | When environment variable is present | API key value |
+
+**Note:** An authorization header can use `"Authorization": "<USERTYPE|readwrite:TD00>"`. Token-provider mode sends `{"userType":"readwrite:TD00"}` to the provider. Auth-config mode looks up the exact `readwrite:TD00` key.
+
+Token-provider mode requires `tokenProviderAuth` in the JSON config.
+
+```json
+{
+  "tokenProviderUrl": "https://token-provider.example.com/v1/tokens",
+  "tokenProviderAuth": {
+    "type": "OAuth2.0",
+    "authUrl": "https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token"
+  },
+  "defaultAuthTargetId": "test",
+  "timeoutMs": 10000
+}
+```
+
+For local providers that do not require auth:
+
+```json
+{
+  "tokenProviderUrl": "http://localhost:8090/token",
+  "tokenProviderAuth": {
+    "type": "None"
+  }
+}
+```
+
+When `type` is `OAuth2.0`, the runner reads Entra credentials from
+`AEX_CLIENT_ID` and `AEX_CLIENT_SECRET` and requests scope
+`<AEX_CLIENT_ID>/.default`.
+
 When `--dry-run` is set, the runner still parses scenarios, validates auth and
 request placeholders, and verifies precondition planning, but it stops before
 sending any HTTP requests. Successful dry runs set `"dryRun": true` in the
@@ -77,9 +130,15 @@ structured stdout report and produce no artifact files.
 ### Examples
 
 ```bash
-# Single file
+# Single file with auth config
 api-test-runner --scenarios docs/samples/POST-notes.md \
   --base-url https://api.example.com --auth-config ./auth.json
+
+# Token provider with entitlements and session ID
+api-test-runner --scenarios ./scenarios \
+  --base-url https://api.example.com \
+  --token-provider-config ./token-provider.json \
+  --use-entitlements --domain notes --use-session-id
 
 # Validation only
 api-test-runner --scenarios ./scenarios --base-url https://api.example.com \
@@ -148,6 +207,13 @@ Request event:
   ],
   "baseUrl": "https://api.example.com",
   "authConfig": { "valid_oauth2_token": "eyJhbGciOi..." },
+  "tokenProvider": {
+    "tokenProviderUrl": "https://token-provider.example.com/v1/tokens",
+    "tokenProviderAuth": {
+      "type": "None"
+    },
+    "timeoutMs": 10000
+  },
   "maxParallelism": 8,
   "timeoutSeconds": 30
 }
@@ -158,7 +224,8 @@ Request event:
 | `scenariosInline` | one of `scenariosInline` / `scenarios` | Inline `{path, content}` files; avoids filesystem access in Lambda. |
 | `scenarios` | one of `scenariosInline` / `scenarios` | Path/URI form when files are mounted/available. |
 | `baseUrl` | yes | Authoritative target. |
-| `authConfig` | yes | Inline JSON object (auth-config schema). |
+| `authConfig` | one auth source | Inline JSON object (auth-config schema). |
+| `tokenProvider` | one auth source | Provider object containing `tokenProviderUrl`, required `tokenProviderAuth`, optional `defaultAuthTargetId`, and optional `timeoutMs`. |
 | `maxParallelism` | no | Default 8. |
 | `timeoutSeconds` | no | Default 30. |
 

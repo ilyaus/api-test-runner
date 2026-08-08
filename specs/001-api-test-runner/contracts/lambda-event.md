@@ -22,6 +22,15 @@ func Handle(ctx context.Context, req RunRequest) (RunReport, error)
   ],
   "baseUrl": "https://api.example.com",
   "authConfig": { "...": "see auth-config.schema.json" },
+  "tokenProvider": {
+    "tokenProviderUrl": "https://token-provider.internal/v1/tokens",
+    "tokenProviderAuth": {
+      "type": "OAuth2.0",
+      "authUrl": "https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token"
+    },
+    "defaultAuthTargetId": "VisionLink",
+    "timeoutMs": 10000
+  },
   "maxParallelism": 8,
   "timeoutSeconds": 30
 }
@@ -33,6 +42,7 @@ func Handle(ctx context.Context, req RunRequest) (RunReport, error)
 | `scenarios` | one of `scenariosInline` / `scenarios` | `RunInput.ScenariosPath` | Alternative path/URI form when files are mounted/available. |
 | `baseUrl` | yes | `RunInput.BaseURL` | Authoritative target (FR-003). |
 | `authConfig` | yes | `RunInput.Auth` | Inline JSON object (FR-004), schema in `auth-config.schema.json`. |
+| `tokenProvider` | no | `RunInput.TokenProvider` | Optional token-provider configuration with required `tokenProviderAuth` (`None` or `OAuth2.0`). |
 | `maxParallelism` | no | `RunInput.MaxParallelism` | Default 8 (FR-018a). |
 | `timeoutSeconds` | no | http client timeout | Default 30. |
 

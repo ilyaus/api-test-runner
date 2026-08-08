@@ -285,11 +285,13 @@ func printableASCIIScenarioResult(result ScenarioResult) ScenarioResult {
 	result.Status = printableASCII(result.Status)
 	result.SkipReason = printableASCII(result.SkipReason)
 	result.TransportError = printableASCII(result.TransportError)
+	result.TokenError = printableASCII(result.TokenError)
 	if result.Request != nil {
 		request := *result.Request
 		request.Method = printableASCII(request.Method)
 		request.URL = printableASCII(request.URL)
 		request.Headers = printableASCIIStringMap(request.Headers)
+		request.Body = printableASCIIValue(request.Body)
 		result.Request = &request
 	}
 	if result.Expected != nil {

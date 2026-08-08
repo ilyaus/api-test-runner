@@ -1,0 +1,7 @@
+{
+  "tokenProviderUrl": "http://localhost:8090/token",
+  "tokenProviderAuth": {
+    "type": "None"
+  },
+  "timeoutMs": 10000
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/ilyaus/api-test-runner/internal/auth"
 	"github.com/ilyaus/api-test-runner/internal/engine"
 	"github.com/ilyaus/api-test-runner/internal/report"
+	"github.com/ilyaus/api-test-runner/internal/tokenprovider"
 )
 
 // InlineFile is a {path, content} scenario file supplied inline in the event.
@@ -26,8 +27,17 @@ type RunRequest struct {
 	ScenariosInline []InlineFile      `json:"scenariosInline,omitempty"`
 	BaseURL         string            `json:"baseUrl"`
 	AuthConfig      map[string]string `json:"authConfig"`
-	MaxParallelism  int               `json:"maxParallelism,omitempty"`
-	TimeoutSeconds  int               `json:"timeoutSeconds,omitempty"`
+	TokenProvider   *struct {
+		TokenProviderURL    string `json:"tokenProviderUrl"`
+		DefaultAuthTargetID string `json:"defaultAuthTargetId,omitempty"`
+		TokenProviderAuth   *struct {
+			Type    string `json:"type"`
+			AuthURL string `json:"authUrl,omitempty"`
+		} `json:"tokenProviderAuth,omitempty"`
+		TimeoutMS *float64 `json:"timeoutMs,omitempty"`
+	} `json:"tokenProvider,omitempty"`
+	MaxParallelism int `json:"maxParallelism,omitempty"`
+	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
 }
 
 // Handle decodes the event, runs the engine, and returns the report. Expected
@@ -42,6 +52,21 @@ func Handle(ctx context.Context, req RunRequest) (report.RunReport, error) {
 	}
 	if req.TimeoutSeconds > 0 {
 		in.Timeout = time.Duration(req.TimeoutSeconds) * time.Second
+	}
+	if req.TokenProvider != nil {
+		in.TokenProvider = tokenprovider.Config{
+			URL:                 req.TokenProvider.TokenProviderURL,
+			DefaultAuthTargetID: req.TokenProvider.DefaultAuthTargetID,
+		}
+		if req.TokenProvider.TokenProviderAuth != nil {
+			in.TokenProvider.Auth = tokenprovider.AuthConfig{
+				Type:     tokenprovider.AuthType(req.TokenProvider.TokenProviderAuth.Type),
+				TokenURL: req.TokenProvider.TokenProviderAuth.AuthURL,
+			}
+		}
+		if req.TokenProvider.TimeoutMS != nil {
+			in.TokenProvider.Timeout = time.Duration(*req.TokenProvider.TimeoutMS * float64(time.Millisecond))
+		}
 	}
 	for _, f := range req.ScenariosInline {
 		in.Inputs = append(in.Inputs, engine.FileInput{Path: f.Path, Content: f.Content})

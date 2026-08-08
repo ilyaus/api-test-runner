@@ -11,18 +11,24 @@ import (
 	"github.com/ilyaus/api-test-runner/internal/model"
 	"github.com/ilyaus/api-test-runner/internal/report"
 	"github.com/ilyaus/api-test-runner/internal/state"
+	"github.com/ilyaus/api-test-runner/internal/tokenprovider"
 )
 
 // executor runs an execution plan, sharing one HTTP client and one runtime state
 // store across all scenarios of a run.
 type executor struct {
-	in     RunInput
-	client *http.Client
-	state  *state.RuntimeState
+	in          RunInput
+	client      *http.Client
+	tokenClient *tokenprovider.Client
+	state       *state.RuntimeState
 }
 
 func newExecutor(in RunInput, client *http.Client) *executor {
-	return &executor{in: in, client: client, state: state.New()}
+	var tokenClient *tokenprovider.Client
+	if in.TokenProvider.Enabled() {
+		tokenClient = tokenprovider.NewClient(in.TokenProvider)
+	}
+	return &executor{in: in, client: client, tokenClient: tokenClient, state: state.New()}
 }
 
 // run executes each level in order; scenarios within a level run concurrently,
@@ -56,28 +62,35 @@ func (e *executor) executeScenario(ctx context.Context, ref scenarioRef) report.
 	s := ref.scenario
 	res := report.ScenarioResult{File: ref.file.Path, Scenario: s.Number, Title: s.Title}
 
-	// Interpolate runtime {VARIABLE} tokens; skip dependents whose preconditions
-	// are unavailable because a producer failed or did not run (US3, FR-021).
-	pathQuery, body, reason, ok := e.resolveDynamic(s)
+	// Interpolate runtime {VARIABLE} tokens in the request and expected result;
+	// skip dependents whose preconditions are unavailable because a producer
+	// failed or did not run (US3, FR-021).
+	pathQuery, body, expected, reason, ok := e.resolveDynamic(s)
 	if !ok {
 		res.Status = report.StatusSkipped
 		res.SkipReason = reason
-		res.Expected = expectedEcho(s)
+		res.Expected = expectedEcho(s.Expected)
 		return res
 	}
 
-	headers, gerr := e.resolveHeaders(s)
+	headers, tokenErr, gerr := e.resolveHeaders(ctx, s)
+	if tokenErr != "" {
+		res.Status = report.StatusFailed
+		res.TokenError = tokenErr
+		res.Expected = expectedEcho(expected)
+		return res
+	}
 	if gerr != nil {
 		res.Status = report.StatusFailed
 		res.TransportError = gerr.Detail
-		res.Expected = expectedEcho(s)
+		res.Expected = expectedEcho(expected)
 		return res
 	}
 
 	url := httpexec.BuildURL(e.in.BaseURL, pathQuery)
 
-	res.Request = &report.RequestEcho{Method: s.Method, URL: url, Headers: headers}
-	res.Expected = expectedEcho(s)
+	res.Request = &report.RequestEcho{Method: s.Method, URL: url, Headers: headers, Body: bodySummary(body)}
+	res.Expected = expectedEcho(expected)
 
 	resp, err := httpexec.Do(ctx, e.client, httpexec.Request{
 		Method:  s.Method,
@@ -97,7 +110,7 @@ func (e *executor) executeScenario(ctx context.Context, ref scenarioRef) report.
 		Body:       bodySummary(resp.Body),
 	}
 
-	diffs := assert.Assert(s.Expected, resp)
+	diffs := assert.Assert(expected, resp)
 	res.Diffs = diffs
 	if len(diffs) == 0 {
 		res.Status = report.StatusPassed
@@ -108,10 +121,13 @@ func (e *executor) executeScenario(ctx context.Context, ref scenarioRef) report.
 	return res
 }
 
-func expectedEcho(s *model.Scenario) *report.ResponseEcho {
-	echo := &report.ResponseEcho{StatusCode: s.Expected.StatusCode, Headers: s.Expected.Headers}
-	if s.Expected.Body != nil {
-		echo.Body = bodySummary([]byte(*s.Expected.Body))
+// expectedEcho renders a resolved ExpectedResult for the report. Callers pass
+// the runtime-resolved expectation so captured {VARIABLE} values (not literal
+// tokens) appear in both the assertion and the report.
+func expectedEcho(exp model.ExpectedResult) *report.ResponseEcho {
+	echo := &report.ResponseEcho{StatusCode: exp.StatusCode, Headers: exp.Headers}
+	if exp.Body != nil {
+		echo.Body = bodySummary([]byte(*exp.Body))
 	}
 	return echo
 }
